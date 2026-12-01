@@ -215,6 +215,7 @@ class LampSettings:
     gap_f3_f2: tuple[int, int] = (0, 25)      # F2.start - F3.end
     amplicon: tuple[int, int] = (120, 200)    # B2.end - F2.start
     core: tuple[int, int] = (0, 100)          # B1.start - F1.end
+    loop_room_any: int = 0    # minstens een loop-regio zo groot (0 = geen eis)
     max_f3_b3: int = 300                      # B3.end - F3.start
 
     # condities voor Tm-berekening
@@ -556,6 +557,12 @@ def design(seq: str, st: LampSettings | None = None) -> list[LampSet]:
                         continue
                     if b.outer.end - f.outer.start > st.max_f3_b3:
                         continue
+                    if st.loop_room_any:
+                        # minstens een van beide loops moet groot genoeg zijn
+                        room_f = f.inner.start - f.mid.end
+                        room_b = b.mid.start - b.inner.end
+                        if max(room_f, room_b) < st.loop_room_any:
+                            continue
                     lf = _best_loop(seq, f.mid.end, f.inner.start, "LF", "-",
                                     st, loop_cache)
                     lb = _best_loop(seq, b.inner.end, b.mid.start, "LB", "+",
@@ -823,54 +830,61 @@ def _score(s: Site, st: CrisprSettings) -> float:
 # --------------------------------------------------------------------------
 
 def annotate_for_lampset(seq: str, lamp_set, st: CrisprSettings | None = None,
-                         allow_loops: bool = True) -> list[Site]:
+                         allow_loops: bool = True,
+                         allow_core: bool = True,
+                         keep_loops: bool = False) -> list[Site]:
     """Zoek crRNA-plekken in een LAMP-amplicon, gesorteerd op bruikbaarheid.
 
-    Voorkeur 1: core-regio tussen F1c en B1c -> geen primerconflict,
-                LF en LB blijven beide bruikbaar.
-    Voorkeur 2: loopF- of loopB-regio -> die loop-primer moet weg.
+    allow_core / allow_loops bepalen welke regio's meedoen. Een plek in een
+    loop-regio botst alleen echt met de loop-primer als ze elkaar overlappen;
+    ligt het crRNA ernaast, dan kunnen beide. Met keep_loops=True vallen de
+    overlappende plekken af, zodat LF en LB gegarandeerd blijven staan.
     """
     st = st or CrisprSettings()
     results: list[Site] = []
 
-    c_lo, c_hi = lamp_set.core
-    for s in find_sites(seq, st, c_lo, c_hi):
-        s.region = "core"
-        s.conflict = ""
-        s.score += 3.0
-        s.note = "tussen F1c en B1c; LF en LB blijven beide bruikbaar"
-        results.append(s)
+    if allow_core:
+        c_lo, c_hi = lamp_set.core
+        for s in find_sites(seq, st, c_lo, c_hi):
+            s.region = "core"
+            s.conflict = ""
+            s.note = "tussen F1c en B1c; LF en LB blijven beide bruikbaar"
+            results.append(s)
 
     if allow_loops:
         f_lo, f_hi = lamp_set.loop_f_region
         for s in find_sites(seq, st, f_lo, f_hi):
             s.region = "loopF"
-            s.conflict = "LF"
-            s.note = "overlapt de LF-regio; LF-primer weglaten"
             results.append(s)
         b_lo, b_hi = lamp_set.loop_b_region
         for s in find_sites(seq, st, b_lo, b_hi):
             s.region = "loopB"
-            s.conflict = "LB"
-            s.note = "overlapt de LB-regio; LB-primer weglaten"
             results.append(s)
 
-    # alleen echt conflicteren als die loop-primer ook bestaat
+    # Een loop-plek botst alleen met de loop-primer als ze overlappen.
+    kept: list[Site] = []
     for s in results:
-        if s.conflict == "LF" and lamp_set.lf is None:
-            s.conflict = ""
-            s.note = "loopF-regio, maar er is geen LF-primer: geen conflict"
-            s.score += 1.0
-        elif s.conflict == "LB" and lamp_set.lb is None:
-            s.conflict = ""
-            s.note = "loopB-regio, maar er is geen LB-primer: geen conflict"
-            s.score += 1.0
-        elif s.conflict:
-            s.score -= 1.0
+        if s.region in ("loopF", "loopB"):
+            prim = lamp_set.lf if s.region == "loopF" else lamp_set.lb
+            naam = "LF" if s.region == "loopF" else "LB"
+            if prim is None:
+                s.conflict = ""
+                s.note = f"{s.region}-regio; er is geen {naam}-primer"
+            elif s.start < prim.end and prim.start < s.end:
+                if keep_loops:
+                    continue            # zou de loop-primer kosten
+                s.conflict = naam
+                s.score -= 1.0
+                s.note = f"overlapt de {naam}-primer; die moet je weglaten"
+            else:
+                s.conflict = ""
+                s.note = (f"in de {s.region}-regio naast de {naam}-primer; "
+                          f"beide blijven bruikbaar")
         s.score = round(s.score, 3)
+        kept.append(s)
 
-    results.sort(key=lambda s: -s.score)
-    return results
+    kept.sort(key=lambda s: -s.score)
+    return kept
 
 
 # ======================================================================
@@ -916,33 +930,47 @@ def _apply_stage(base: LampSettings, over: dict) -> LampSettings:
     return replace(base, **kw)
 
 
+PLACEMENTS = {
+    "core": "crRNA in de core; de core wordt groot genoeg gemaakt voor "
+            "PAM+spacer. LF en LB blijven allebei bruikbaar, maar het "
+            "amplicon wordt er groter van.",
+    "loop-replace": "crRNA in een loop-regio, over de loop-primer heen. Die "
+                    "ene primer laat je weg; de core hoeft niet te groeien, "
+                    "dus dit geeft het kortste amplicon.",
+    "loop-keep": "crRNA in een loop-regio naast de loop-primer. De loop wordt "
+                 "daarvoor groter gemaakt, maar LF en LB blijven allebei "
+                 "staan.",
+}
+
+
 def run(seq: str, lamp_st: LampSettings | None = None,
         cr_st: CrisprSettings | None = None, top: int = 5,
-        require_crrna: bool = True, prefer_core: bool = True,
-        allow_loops: bool = True, auto_relax: bool = True) -> list[LampSet]:
+        require_crrna: bool = True, placement: str = "core",
+        auto_relax: bool = True) -> list[LampSet]:
     sets, _ = run_with_notes(seq, lamp_st, cr_st, top, require_crrna,
-                             prefer_core, allow_loops, auto_relax)
+                             placement, auto_relax)
     return sets
 
 
 def run_with_notes(seq: str, lamp_st: LampSettings | None = None,
                    cr_st: CrisprSettings | None = None, top: int = 5,
-                   require_crrna: bool = True, prefer_core: bool = True,
-                   allow_loops: bool = True,
+                   require_crrna: bool = True, placement: str = "core",
                    auto_relax: bool = True) -> tuple[list[LampSet], list[str]]:
     """Ontwerp sets; verruim de eisen stap voor stap als er niets te vinden is.
 
     Nodig voor AT- of GC-rijke targets, waar het standaard GC- en Tm-venster
     van Primer Explorer geen enkele primer toelaat.
     """
+    if placement not in PLACEMENTS:
+        raise KeyError(f"onbekende plaatsing: {placement}; keuze uit "
+                       f"{', '.join(PLACEMENTS)}")
     base = lamp_st or LampSettings()
     cr_st = cr_st or CrisprSettings()
     stages = RELAX_STAGES if auto_relax else RELAX_STAGES[:1]
     notes: list[str] = []
     for label, over in stages:
         st = _apply_stage(base, over) if over else base
-        sets = _run_once(seq, st, cr_st, top, require_crrna, prefer_core,
-                         allow_loops)
+        sets = _run_once(seq, st, cr_st, top, require_crrna, placement)
         if sets:
             if over:
                 notes.append(f"eisen verruimd om iets te vinden: {label}")
@@ -950,38 +978,57 @@ def run_with_notes(seq: str, lamp_st: LampSettings | None = None,
     return [], notes
 
 
-def _run_once(seq: str, lamp_st: LampSettings,
-              cr_st: CrisprSettings, top: int,
-              require_crrna: bool, prefer_core: bool,
-              allow_loops: bool) -> list[LampSet]:
-    cr_st = cr_st or CrisprSettings()
-
-    # Wil je het crRNA in de core (tussen F1c en B1c), dan moet die core
-    # per definitie PAM + protospacer kunnen herbergen. Anders ontwerpt het
-    # algoritme prachtige sets waar het crRNA simpelweg niet in past.
+def constrain(lamp_st: LampSettings, cr_st: CrisprSettings,
+              placement: str) -> LampSettings:
+    """Pas de afstandseisen aan zodat het crRNA er ook echt in past."""
     need = len(cr_st.pam) + cr_st.spacer_len[1] + 2
-    if prefer_core and lamp_st.core[0] < need:
-        lamp_st = replace(lamp_st,
-                          core=(need, max(lamp_st.core[1], need + 30)))
+    if placement == "core":
+        # De core moet PAM+spacer kunnen herbergen, anders ontwerpt het
+        # algoritme prachtige sets waar het crRNA simpelweg niet in past.
+        if lamp_st.core[0] < need:
+            lamp_st = replace(lamp_st,
+                              core=(need, max(lamp_st.core[1], need + 30)))
+        return lamp_st
+
+    # Loop-plaatsing: een van beide loop-regio's moet groot genoeg zijn.
+    # Bij loop-keep moeten de loop-primer en het crRNA er naast elkaar in,
+    # dus is de langste loop-primer de maat, niet de kortste.
+    room = need if placement == "loop-replace" else lamp_st.len_loop[1] + need + 2
+    lamp_st = replace(lamp_st, loop_room_any=max(lamp_st.loop_room_any, room))
+    # De F2-F1c afstand omvat beide primers plus die loop-ruimte, dus het
+    # Primer Explorer-venster moet mee omhoog; reken met de langste primers,
+    # anders valt elke realistische set buiten het venster.
+    d_need = lamp_st.len_f2[1] + room + lamp_st.len_f1[1]
+    if lamp_st.f2_to_f1[1] < d_need:
+        lamp_st = replace(lamp_st, f2_to_f1=(lamp_st.f2_to_f1[0], d_need))
+    return lamp_st
+
+
+def _run_once(seq: str, lamp_st: LampSettings, cr_st: CrisprSettings, top: int,
+              require_crrna: bool, placement: str) -> list[LampSet]:
+    lamp_st = constrain(lamp_st, cr_st, placement)
+    allow_core = placement == "core"
+    allow_loops = placement != "core"
+    keep_loops = placement == "loop-keep"
 
     sets = design(seq, lamp_st)
 
     scored: list[tuple[float, LampSet]] = []
     for s in sets:
-        sites = annotate_for_lampset(seq, s, cr_st, allow_loops)
+        sites = annotate_for_lampset(seq, s, cr_st, allow_loops,
+                                        allow_core, keep_loops)
         s.crispr = sites
         s.crispr_best = sites[0] if sites else None
         if require_crrna and not sites:
             continue
         pen = s.penalty
+        # Korter amplificeert sneller, dus binnen het toegestane venster
+        # krijgt een kleiner F2-B2 de voorkeur.
+        pen += (s.b2.end - s.f2.start - lamp_st.amplicon[0]) * 0.01
         if sites:
-            best = sites[0]
-            pen -= best.score * 0.35
-            if prefer_core and best.region != "core":
-                pen += 2.0
-            # meerdere opties in de core is een plus (robuuster design)
-            n_core = sum(1 for x in sites if x.region == "core")
-            pen -= min(n_core, 5) * 0.15
+            pen -= sites[0].score * 0.35
+            # meer bruikbare plekken is een robuuster ontwerp
+            pen -= min(len(sites), 5) * 0.15
         else:
             pen += 10.0
         scored.append((round(pen, 3), s))
@@ -1162,11 +1209,13 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--scaffold", default=None,
                    help="crRNA repeat/handle (RNA) die voor de spacer wordt "
                         "gezet; 'none' om niets te tonen")
-    g.add_argument("--no-loops", action="store_true",
-                   help="crRNA alleen in de core-regio toestaan")
-    g.add_argument("--no-core-pref", action="store_true",
-                   help="crRNA niet per se in de core; core-regio niet "
-                        "vergroten (dan is meestal maar 1 loop-primer bruikbaar)")
+    g.add_argument("--placement", default="core",
+                   choices=["core", "loop-replace", "loop-keep"],
+                   help="waar het crRNA komt: core (core wordt vergroot, "
+                        "LF en LB blijven), loop-replace (in een loop-regio "
+                        "over de loop-primer heen, die vervalt; kortste "
+                        "amplicon) of loop-keep (loop wordt vergroot zodat "
+                        "beide erin passen; grootste amplicon)")
     g.add_argument("--allow-no-crrna", action="store_true",
                    help="ook sets tonen zonder crRNA-plek")
 
@@ -1305,8 +1354,7 @@ def main(argv: list[str] | None = None) -> int:
         sets, notes = run_with_notes(
                    seq, lamp_st, cr_st, top=args.top,
                    require_crrna=not args.allow_no_crrna,
-                   allow_loops=not args.no_loops,
-                   prefer_core=not args.no_core_pref,
+                   placement=args.placement,
                    auto_relax=not args.no_relax)
         if not sets:
             print(f"{name}: geen geldige set gevonden. Probeer ruimere "
@@ -1319,14 +1367,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.json:
             print(to_json(sets, name))
         else:
-            core_note = ""
-            if not args.core and not args.no_core_pref:
-                core_note = (f"  core >= {effective_core_min(cr_st)} nt "
-                             f"(ruimte voor PAM+protospacer)")
+            st2 = constrain(lamp_st, cr_st, args.placement)
+            if args.placement == "core":
+                core_note = f"  core >= {st2.core[0]} nt voor PAM+protospacer"
+            else:
+                core_note = (f"  loop >= {st2.loop_room_any} nt, "
+                             f"F2-F1c tot {st2.f2_to_f1[1]} nt")
             print(f"\n### {name}  ({len(seq)} nt)  "
                   f"PAM={cr_st.pam} ({cr_st.pam_side}') "
                   f"spacer={cr_st.spacer_len[0]}-{cr_st.spacer_len[1]} nt"
-                  f"  reactie {temp:.0f} C"
+                  f"  reactie {temp:.0f} C  plaatsing {args.placement}"
                   f"{core_note}\n")
             for i, s in enumerate(sets, 1):
                 print(set_to_text(s, i, name, cr_st.scaffold))

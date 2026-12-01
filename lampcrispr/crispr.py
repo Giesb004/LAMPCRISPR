@@ -224,51 +224,58 @@ def _score(s: Site, st: Settings) -> float:
 # --------------------------------------------------------------------------
 
 def annotate_for_lampset(seq: str, lamp_set, st: Settings | None = None,
-                         allow_loops: bool = True) -> list[Site]:
+                         allow_loops: bool = True,
+                         allow_core: bool = True,
+                         keep_loops: bool = False) -> list[Site]:
     """Zoek crRNA-plekken in een LAMP-amplicon, gesorteerd op bruikbaarheid.
 
-    Voorkeur 1: core-regio tussen F1c en B1c -> geen primerconflict,
-                LF en LB blijven beide bruikbaar.
-    Voorkeur 2: loopF- of loopB-regio -> die loop-primer moet weg.
+    allow_core / allow_loops bepalen welke regio's meedoen. Een plek in een
+    loop-regio botst alleen echt met de loop-primer als ze elkaar overlappen;
+    ligt het crRNA ernaast, dan kunnen beide. Met keep_loops=True vallen de
+    overlappende plekken af, zodat LF en LB gegarandeerd blijven staan.
     """
     st = st or Settings()
     results: list[Site] = []
 
-    c_lo, c_hi = lamp_set.core
-    for s in find_sites(seq, st, c_lo, c_hi):
-        s.region = "core"
-        s.conflict = ""
-        s.score += 3.0
-        s.note = "tussen F1c en B1c; LF en LB blijven beide bruikbaar"
-        results.append(s)
+    if allow_core:
+        c_lo, c_hi = lamp_set.core
+        for s in find_sites(seq, st, c_lo, c_hi):
+            s.region = "core"
+            s.conflict = ""
+            s.note = "tussen F1c en B1c; LF en LB blijven beide bruikbaar"
+            results.append(s)
 
     if allow_loops:
         f_lo, f_hi = lamp_set.loop_f_region
         for s in find_sites(seq, st, f_lo, f_hi):
             s.region = "loopF"
-            s.conflict = "LF"
-            s.note = "overlapt de LF-regio; LF-primer weglaten"
             results.append(s)
         b_lo, b_hi = lamp_set.loop_b_region
         for s in find_sites(seq, st, b_lo, b_hi):
             s.region = "loopB"
-            s.conflict = "LB"
-            s.note = "overlapt de LB-regio; LB-primer weglaten"
             results.append(s)
 
-    # alleen echt conflicteren als die loop-primer ook bestaat
+    # Een loop-plek botst alleen met de loop-primer als ze overlappen.
+    kept: list[Site] = []
     for s in results:
-        if s.conflict == "LF" and lamp_set.lf is None:
-            s.conflict = ""
-            s.note = "loopF-regio, maar er is geen LF-primer: geen conflict"
-            s.score += 1.0
-        elif s.conflict == "LB" and lamp_set.lb is None:
-            s.conflict = ""
-            s.note = "loopB-regio, maar er is geen LB-primer: geen conflict"
-            s.score += 1.0
-        elif s.conflict:
-            s.score -= 1.0
+        if s.region in ("loopF", "loopB"):
+            prim = lamp_set.lf if s.region == "loopF" else lamp_set.lb
+            naam = "LF" if s.region == "loopF" else "LB"
+            if prim is None:
+                s.conflict = ""
+                s.note = f"{s.region}-regio; er is geen {naam}-primer"
+            elif s.start < prim.end and prim.start < s.end:
+                if keep_loops:
+                    continue            # zou de loop-primer kosten
+                s.conflict = naam
+                s.score -= 1.0
+                s.note = f"overlapt de {naam}-primer; die moet je weglaten"
+            else:
+                s.conflict = ""
+                s.note = (f"in de {s.region}-regio naast de {naam}-primer; "
+                          f"beide blijven bruikbaar")
         s.score = round(s.score, 3)
+        kept.append(s)
 
-    results.sort(key=lambda s: -s.score)
-    return results
+    kept.sort(key=lambda s: -s.score)
+    return kept

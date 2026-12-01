@@ -41,33 +41,47 @@ def _apply_stage(base: LampSettings, over: dict) -> LampSettings:
     return replace(base, **kw)
 
 
+PLACEMENTS = {
+    "core": "crRNA in de core; de core wordt groot genoeg gemaakt voor "
+            "PAM+spacer. LF en LB blijven allebei bruikbaar, maar het "
+            "amplicon wordt er groter van.",
+    "loop-replace": "crRNA in een loop-regio, over de loop-primer heen. Die "
+                    "ene primer laat je weg; de core hoeft niet te groeien, "
+                    "dus dit geeft het kortste amplicon.",
+    "loop-keep": "crRNA in een loop-regio naast de loop-primer. De loop wordt "
+                 "daarvoor groter gemaakt, maar LF en LB blijven allebei "
+                 "staan.",
+}
+
+
 def run(seq: str, lamp_st: LampSettings | None = None,
         cr_st: cr.Settings | None = None, top: int = 5,
-        require_crrna: bool = True, prefer_core: bool = True,
-        allow_loops: bool = True, auto_relax: bool = True) -> list[LampSet]:
+        require_crrna: bool = True, placement: str = "core",
+        auto_relax: bool = True) -> list[LampSet]:
     sets, _ = run_with_notes(seq, lamp_st, cr_st, top, require_crrna,
-                             prefer_core, allow_loops, auto_relax)
+                             placement, auto_relax)
     return sets
 
 
 def run_with_notes(seq: str, lamp_st: LampSettings | None = None,
                    cr_st: cr.Settings | None = None, top: int = 5,
-                   require_crrna: bool = True, prefer_core: bool = True,
-                   allow_loops: bool = True,
+                   require_crrna: bool = True, placement: str = "core",
                    auto_relax: bool = True) -> tuple[list[LampSet], list[str]]:
     """Ontwerp sets; verruim de eisen stap voor stap als er niets te vinden is.
 
     Nodig voor AT- of GC-rijke targets, waar het standaard GC- en Tm-venster
     van Primer Explorer geen enkele primer toelaat.
     """
+    if placement not in PLACEMENTS:
+        raise KeyError(f"onbekende plaatsing: {placement}; keuze uit "
+                       f"{', '.join(PLACEMENTS)}")
     base = lamp_st or LampSettings()
     cr_st = cr_st or cr.Settings()
     stages = RELAX_STAGES if auto_relax else RELAX_STAGES[:1]
     notes: list[str] = []
     for label, over in stages:
         st = _apply_stage(base, over) if over else base
-        sets = _run_once(seq, st, cr_st, top, require_crrna, prefer_core,
-                         allow_loops)
+        sets = _run_once(seq, st, cr_st, top, require_crrna, placement)
         if sets:
             if over:
                 notes.append(f"eisen verruimd om iets te vinden: {label}")
@@ -75,38 +89,57 @@ def run_with_notes(seq: str, lamp_st: LampSettings | None = None,
     return [], notes
 
 
-def _run_once(seq: str, lamp_st: LampSettings,
-              cr_st: cr.Settings, top: int,
-              require_crrna: bool, prefer_core: bool,
-              allow_loops: bool) -> list[LampSet]:
-    cr_st = cr_st or cr.Settings()
-
-    # Wil je het crRNA in de core (tussen F1c en B1c), dan moet die core
-    # per definitie PAM + protospacer kunnen herbergen. Anders ontwerpt het
-    # algoritme prachtige sets waar het crRNA simpelweg niet in past.
+def constrain(lamp_st: LampSettings, cr_st: cr.Settings,
+              placement: str) -> LampSettings:
+    """Pas de afstandseisen aan zodat het crRNA er ook echt in past."""
     need = len(cr_st.pam) + cr_st.spacer_len[1] + 2
-    if prefer_core and lamp_st.core[0] < need:
-        lamp_st = replace(lamp_st,
-                          core=(need, max(lamp_st.core[1], need + 30)))
+    if placement == "core":
+        # De core moet PAM+spacer kunnen herbergen, anders ontwerpt het
+        # algoritme prachtige sets waar het crRNA simpelweg niet in past.
+        if lamp_st.core[0] < need:
+            lamp_st = replace(lamp_st,
+                              core=(need, max(lamp_st.core[1], need + 30)))
+        return lamp_st
+
+    # Loop-plaatsing: een van beide loop-regio's moet groot genoeg zijn.
+    # Bij loop-keep moeten de loop-primer en het crRNA er naast elkaar in,
+    # dus is de langste loop-primer de maat, niet de kortste.
+    room = need if placement == "loop-replace" else lamp_st.len_loop[1] + need + 2
+    lamp_st = replace(lamp_st, loop_room_any=max(lamp_st.loop_room_any, room))
+    # De F2-F1c afstand omvat beide primers plus die loop-ruimte, dus het
+    # Primer Explorer-venster moet mee omhoog; reken met de langste primers,
+    # anders valt elke realistische set buiten het venster.
+    d_need = lamp_st.len_f2[1] + room + lamp_st.len_f1[1]
+    if lamp_st.f2_to_f1[1] < d_need:
+        lamp_st = replace(lamp_st, f2_to_f1=(lamp_st.f2_to_f1[0], d_need))
+    return lamp_st
+
+
+def _run_once(seq: str, lamp_st: LampSettings, cr_st: cr.Settings, top: int,
+              require_crrna: bool, placement: str) -> list[LampSet]:
+    lamp_st = constrain(lamp_st, cr_st, placement)
+    allow_core = placement == "core"
+    allow_loops = placement != "core"
+    keep_loops = placement == "loop-keep"
 
     sets = design(seq, lamp_st)
 
     scored: list[tuple[float, LampSet]] = []
     for s in sets:
-        sites = cr.annotate_for_lampset(seq, s, cr_st, allow_loops)
+        sites = cr.annotate_for_lampset(seq, s, cr_st, allow_loops,
+                                        allow_core, keep_loops)
         s.crispr = sites
         s.crispr_best = sites[0] if sites else None
         if require_crrna and not sites:
             continue
         pen = s.penalty
+        # Korter amplificeert sneller, dus binnen het toegestane venster
+        # krijgt een kleiner F2-B2 de voorkeur.
+        pen += (s.b2.end - s.f2.start - lamp_st.amplicon[0]) * 0.01
         if sites:
-            best = sites[0]
-            pen -= best.score * 0.35
-            if prefer_core and best.region != "core":
-                pen += 2.0
-            # meerdere opties in de core is een plus (robuuster design)
-            n_core = sum(1 for x in sites if x.region == "core")
-            pen -= min(n_core, 5) * 0.15
+            pen -= sites[0].score * 0.35
+            # meer bruikbare plekken is een robuuster ontwerp
+            pen -= min(len(sites), 5) * 0.15
         else:
             pen += 10.0
         scored.append((round(pen, 3), s))

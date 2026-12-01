@@ -189,7 +189,7 @@
       tm_loop: [58.0, 68.0], tm_loop_relaxed: [52.0, 72.0],
       gc: [40.0, 65.0], max_homopolymer: 4, dg_end_max: -3.5,
       f2_to_f1: [40, 68], gap_f3_f2: [0, 25], amplicon: [120, 200],
-      core: [0, 100], max_f3_b3: 300,
+      core: [0, 100], max_f3_b3: 300, loop_room_any: 0,
       dnac_nM: 250.0, na_mM: 50.0, mg_mM: 0.0, dntp_mM: 0.0,
       per_anchor: 25, per_pos: 8, max_sets: 200, max_half_sets: 1500,
       loop_penalty: 6.0, want_loops: 2
@@ -494,6 +494,12 @@
             var coreLen = b.inner.start - f.inner.end;
             if (!(cLo <= coreLen && coreLen <= cHi)) continue;
             if (b.outer.end - f.outer.start > st.max_f3_b3) continue;
+            if (st.loop_room_any) {
+              // minstens een van beide loops moet groot genoeg zijn
+              var roomF = f.inner.start - f.mid.end;
+              var roomB = b.mid.start - b.inner.end;
+              if (Math.max(roomF, roomB) < st.loop_room_any) continue;
+            }
             var lf = bestLoop(seq, f.mid.end, f.inner.start, 'LF', '-',
                               st, loopCache);
             var lb = bestLoop(seq, b.inner.end, b.mid.start, 'LB', '+',
@@ -720,20 +726,28 @@
     return dedupeSites(sites);
   }
 
-  function annotateForLampSet(seq, lampSet, st, allowLoops) {
+  /* allowCore / allowLoops bepalen welke regio's meedoen. Een plek in een
+   * loop-regio botst alleen echt met de loop-primer als ze elkaar overlappen;
+   * ligt het crRNA ernaast, dan kunnen beide. Met keepLoops vallen de
+   * overlappende plekken af, zodat LF en LB gegarandeerd blijven staan. */
+  function annotateForLampSet(seq, lampSet, st, allowLoops, allowCore,
+                              keepLoops) {
     st = st || crisprDefaults();
     allowLoops = allowLoops !== false;
+    allowCore = allowCore !== false;
+    keepLoops = !!keepLoops;
     var results = [];
     var i, s;
 
-    var core = findSites(seq, st, lampSet.core[0], lampSet.core[1]);
-    for (i = 0; i < core.length; i++) {
-      s = core[i];
-      s.region = 'core';
-      s.conflict = '';
-      s.score += 3.0;
-      s.note = 'tussen F1c en B1c; LF en LB blijven beide bruikbaar';
-      results.push(s);
+    if (allowCore) {
+      var core = findSites(seq, st, lampSet.core[0], lampSet.core[1]);
+      for (i = 0; i < core.length; i++) {
+        s = core[i];
+        s.region = 'core';
+        s.conflict = '';
+        s.note = 'tussen F1c en B1c; LF en LB blijven beide bruikbaar';
+        results.push(s);
+      }
     }
 
     if (allowLoops) {
@@ -742,8 +756,6 @@
       for (i = 0; i < fl.length; i++) {
         s = fl[i];
         s.region = 'loopF';
-        s.conflict = 'LF';
-        s.note = 'overlapt de LF-regio; LF-primer weglaten';
         results.push(s);
       }
       var bl = findSites(seq, st, lampSet.loop_b_region[0],
@@ -751,30 +763,37 @@
       for (i = 0; i < bl.length; i++) {
         s = bl[i];
         s.region = 'loopB';
-        s.conflict = 'LB';
-        s.note = 'overlapt de LB-regio; LB-primer weglaten';
         results.push(s);
       }
     }
 
+    // Een loop-plek botst alleen met de loop-primer als ze overlappen.
+    var kept = [];
     for (i = 0; i < results.length; i++) {
       s = results[i];
-      if (s.conflict === 'LF' && lampSet.lf === null) {
-        s.conflict = '';
-        s.note = 'loopF-regio, maar er is geen LF-primer: geen conflict';
-        s.score += 1.0;
-      } else if (s.conflict === 'LB' && lampSet.lb === null) {
-        s.conflict = '';
-        s.note = 'loopB-regio, maar er is geen LB-primer: geen conflict';
-        s.score += 1.0;
-      } else if (s.conflict) {
-        s.score -= 1.0;
+      if (s.region === 'loopF' || s.region === 'loopB') {
+        var prim = s.region === 'loopF' ? lampSet.lf : lampSet.lb;
+        var naam = s.region === 'loopF' ? 'LF' : 'LB';
+        if (prim === null) {
+          s.conflict = '';
+          s.note = s.region + '-regio; er is geen ' + naam + '-primer';
+        } else if (s.start < prim.end && prim.start < s.end) {
+          if (keepLoops) continue;           // zou de loop-primer kosten
+          s.conflict = naam;
+          s.score -= 1.0;
+          s.note = 'overlapt de ' + naam + '-primer; die moet je weglaten';
+        } else {
+          s.conflict = '';
+          s.note = 'in de ' + s.region + '-regio naast de ' + naam +
+            '-primer; beide blijven bruikbaar';
+        }
       }
       s.score = rnd(s.score, 3);
+      kept.push(s);
     }
 
-    results.sort(function (a, b) { return b.score - a.score; });
-    return results;
+    kept.sort(function (a, b) { return b.score - a.score; });
+    return kept;
   }
 
   // ======================================================================
@@ -783,6 +802,41 @@
 
   function effectiveCoreMin(crSt) {
     return crSt.pam.length + crSt.spacer_len[1] + 2;
+  }
+
+  var PLACEMENTS = {
+    'core': 'crRNA in de core; de core wordt groot genoeg gemaakt voor PAM+spacer. LF en LB blijven allebei bruikbaar, maar het amplicon wordt er groter van.',
+    'loop-replace': 'crRNA in een loop-regio, over de loop-primer heen. Die ene primer laat je weg; de core hoeft niet te groeien, dus dit geeft het kortste amplicon.',
+    'loop-keep': 'crRNA in een loop-regio naast de loop-primer. De loop wordt daarvoor groter gemaakt, maar LF en LB blijven allebei staan.'
+  };
+
+  /* Pas de afstandseisen aan zodat het crRNA er ook echt in past. */
+  function constrain(lampSt, crSt, placement) {
+    var need = crSt.pam.length + crSt.spacer_len[1] + 2;
+    if (placement === 'core') {
+      if (lampSt.core[0] < need) {
+        lampSt = Object.assign({}, lampSt, {
+          core: [need, Math.max(lampSt.core[1], need + 30)]
+        });
+      }
+      return lampSt;
+    }
+    // Bij loop-keep moeten de loop-primer en het crRNA er naast elkaar in,
+    // dus is de langste loop-primer de maat, niet de kortste.
+    var room = placement === 'loop-replace'
+      ? need : lampSt.len_loop[1] + need + 2;
+    lampSt = Object.assign({}, lampSt, {
+      loop_room_any: Math.max(lampSt.loop_room_any || 0, room)
+    });
+    // De F2-F1c afstand omvat beide primers plus die loop-ruimte; reken met
+    // de langste primers, anders valt elke realistische set buiten het venster.
+    var dNeed = lampSt.len_f2[1] + room + lampSt.len_f1[1];
+    if (lampSt.f2_to_f1[1] < dNeed) {
+      lampSt = Object.assign({}, lampSt, {
+        f2_to_f1: [lampSt.f2_to_f1[0], dNeed]
+      });
+    }
+    return lampSt;
   }
 
   function widen(w, d) { return [w[0] - d, w[1] + d]; }
@@ -817,8 +871,8 @@
     var crSt = opts.crispr || crisprDefaults();
     var top = opts.top === undefined ? 5 : opts.top;
     var requireCrrna = opts.requireCrrna !== false;
-    var preferCore = opts.preferCore !== false;
-    var allowLoops = opts.allowLoops !== false;
+    var placement = opts.placement || 'core';
+    if (!PLACEMENTS[placement]) throw new Error('onbekende plaatsing: ' + placement);
     var autoRelax = opts.autoRelax !== false;
 
     var stages = autoRelax ? RELAX_STAGES : RELAX_STAGES.slice(0, 1);
@@ -826,8 +880,7 @@
     for (var i = 0; i < stages.length; i++) {
       var label = stages[i][0], over = stages[i][1];
       var st = over ? applyStage(base, over) : base;
-      var sets = runOnce(seq, st, crSt, top, requireCrrna, preferCore,
-                         allowLoops);
+      var sets = runOnce(seq, st, crSt, top, requireCrrna, placement);
       if (sets.length) {
         if (over) notes.push('eisen verruimd om iets te vinden: ' + label);
         return { sets: sets, notes: notes, settings: st };
@@ -836,33 +889,30 @@
     return { sets: [], notes: notes, settings: base };
   }
 
-  function runOnce(seq, lampSt, crSt, top, requireCrrna, preferCore,
-                   allowLoops) {
-    var need = crSt.pam.length + crSt.spacer_len[1] + 2;
-    if (preferCore && lampSt.core[0] < need) {
-      lampSt = Object.assign({}, lampSt, {
-        core: [need, Math.max(lampSt.core[1], need + 30)]
-      });
-    }
+  function runOnce(seq, lampSt, crSt, top, requireCrrna, placement) {
+    lampSt = constrain(lampSt, crSt, placement);
+    var allowCore = placement === 'core';
+    var allowLoops = placement !== 'core';
+    var keepLoops = placement === 'loop-keep';
 
     var sets = design(seq, lampSt);
     var scored = [];
     for (var i = 0; i < sets.length; i++) {
       var s = sets[i];
-      var sites = annotateForLampSet(seq, s, crSt, allowLoops);
+      var sites = annotateForLampSet(seq, s, crSt, allowLoops, allowCore,
+                                     keepLoops);
       s.crispr = sites;
       s.crispr_best = sites.length ? sites[0] : null;
       if (requireCrrna && !sites.length) continue;
       var pen = s.penalty;
+      /* Korter amplificeert sneller, dus binnen het toegestane venster krijgt
+       * een kleiner F2-B2 de voorkeur. Dit is wat het vrijgeven van de
+       * core-eis daadwerkelijk oplevert: ruimte om korter te worden. */
+      pen += (s.b2.end - s.f2.start - lampSt.amplicon[0]) * 0.01;
       if (sites.length) {
-        var best = sites[0];
-        pen -= best.score * 0.35;
-        if (preferCore && best.region !== 'core') pen += 2.0;
-        var nCore = 0;
-        for (var j = 0; j < sites.length; j++) {
-          if (sites[j].region === 'core') nCore++;
-        }
-        pen -= Math.min(nCore, 5) * 0.15;
+        pen -= sites[0].score * 0.35;
+        // meer bruikbare plekken is een robuuster ontwerp
+        pen -= Math.min(sites.length, 5) * 0.15;
       } else {
         pen += 10.0;
       }
@@ -922,7 +972,8 @@
     lampDefaults: lampDefaults, crisprDefaults: crisprDefaults,
     crisprForEnzyme: crisprForEnzyme, ENZYMES: ENZYMES,
     UI_ENZYMES: UI_ENZYMES,
-    windowsForTemp: windowsForTemp,
+    windowsForTemp: windowsForTemp, PLACEMENTS: PLACEMENTS,
+    constrain: constrain,
     candidates: candidates, design: design, setOligos: setOligos,
     findSites: findSites, annotateForLampSet: annotateForLampSet,
     matchPam: matchPam, effectiveCoreMin: effectiveCoreMin,

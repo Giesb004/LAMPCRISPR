@@ -8,7 +8,7 @@ import sys
 from . import crispr as cr
 from . import report
 from .design import Settings as LampSettings
-from .pipeline import effective_core_min, run_with_notes
+from .pipeline import constrain, run_with_notes
 
 
 def read_fasta(path: str) -> list[tuple[str, str]]:
@@ -50,11 +50,13 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--scaffold", default=None,
                    help="crRNA repeat/handle (RNA) die voor de spacer wordt "
                         "gezet; 'none' om niets te tonen")
-    g.add_argument("--no-loops", action="store_true",
-                   help="crRNA alleen in de core-regio toestaan")
-    g.add_argument("--no-core-pref", action="store_true",
-                   help="crRNA niet per se in de core; core-regio niet "
-                        "vergroten (dan is meestal maar 1 loop-primer bruikbaar)")
+    g.add_argument("--placement", default="core",
+                   choices=["core", "loop-replace", "loop-keep"],
+                   help="waar het crRNA komt: core (core wordt vergroot, "
+                        "LF en LB blijven), loop-replace (in een loop-regio "
+                        "over de loop-primer heen, die vervalt; kortste "
+                        "amplicon) of loop-keep (loop wordt vergroot zodat "
+                        "beide erin passen; grootste amplicon)")
     g.add_argument("--allow-no-crrna", action="store_true",
                    help="ook sets tonen zonder crRNA-plek")
 
@@ -193,8 +195,7 @@ def main(argv: list[str] | None = None) -> int:
         sets, notes = run_with_notes(
                    seq, lamp_st, cr_st, top=args.top,
                    require_crrna=not args.allow_no_crrna,
-                   allow_loops=not args.no_loops,
-                   prefer_core=not args.no_core_pref,
+                   placement=args.placement,
                    auto_relax=not args.no_relax)
         if not sets:
             print(f"{name}: geen geldige set gevonden. Probeer ruimere "
@@ -207,14 +208,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.json:
             print(report.to_json(sets, name))
         else:
-            core_note = ""
-            if not args.core and not args.no_core_pref:
-                core_note = (f"  core >= {effective_core_min(cr_st)} nt "
-                             f"(ruimte voor PAM+protospacer)")
+            st2 = constrain(lamp_st, cr_st, args.placement)
+            if args.placement == "core":
+                core_note = f"  core >= {st2.core[0]} nt voor PAM+protospacer"
+            else:
+                core_note = (f"  loop >= {st2.loop_room_any} nt, "
+                             f"F2-F1c tot {st2.f2_to_f1[1]} nt")
             print(f"\n### {name}  ({len(seq)} nt)  "
                   f"PAM={cr_st.pam} ({cr_st.pam_side}') "
                   f"spacer={cr_st.spacer_len[0]}-{cr_st.spacer_len[1]} nt"
-                  f"  reactie {temp:.0f} C"
+                  f"  reactie {temp:.0f} C  plaatsing {args.placement}"
                   f"{core_note}\n")
             for i, s in enumerate(sets, 1):
                 print(report.set_to_text(s, i, name, cr_st.scaffold))

@@ -349,6 +349,8 @@ tr.rel td.num.tm { color: var(--warn); }
 .order .sq { font-family: var(--mono); font-size: 12px; word-break: break-all; min-width: 0; }
 .order .sq em { font-style: normal; color: var(--fg-dim); font-size: 11px; display: block; }
 .order.none .sq { color: var(--fg-dim); font-family: var(--sans); }
+.order.conflict .sq { text-decoration: line-through; color: var(--fg-dim); }
+.order .cmark { font-family: var(--sans); font-size: 11px; color: var(--warn); text-decoration: none; display: block; }
 
 /* ---- kaart / track ---- */
 .track { position: relative; margin: 4px 0 2px; }
@@ -560,11 +562,11 @@ footer.foot li { margin-bottom: 3px; }
           <legend>Waar mag het crRNA liggen?</legend>
           <div class="radios">
             <label><input type="radio" name="place" value="core" checked>
-              <span>Liefst in de core <span class="hint">&mdash; core wordt groot genoeg gemaakt voor PAM+spacer; LF en LB blijven bruikbaar</span></span></label>
-            <label><input type="radio" name="place" value="coreonly">
-              <span>Alleen in de core <span class="hint">&mdash; loop-regio's uitgesloten</span></span></label>
-            <label><input type="radio" name="place" value="any">
-              <span>Core of loop-regio <span class="hint">&mdash; core niet vergroten; vaak maar &eacute;&eacute;n loop-primer bruikbaar</span></span></label>
+              <span>In de core <span class="hint">&mdash; de core wordt groter gemaakt zodat PAM+spacer erin passen. LF en LB blijven allebei bruikbaar; het amplicon wordt er wel groter van.</span></span></label>
+            <label><input type="radio" name="place" value="loop-replace">
+              <span>In een loop, primer vervalt <span class="hint">&mdash; het crRNA ligt over LF of LB heen, dus die laat je weg. De core hoeft niet te groeien: kortste amplicon.</span></span></label>
+            <label><input type="radio" name="place" value="loop-keep">
+              <span>In een loop, primers behouden <span class="hint">&mdash; de loop wordt groter zodat crRNA en loop-primer er naast elkaar in passen. LF en LB blijven staan; grootste amplicon.</span></span></label>
           </div>
         </fieldset>
 
@@ -791,11 +793,7 @@ footer.foot li { margin-bottom: 3px; }
   }
 
   function placement() {
-    var v = document.querySelector('input[name="place"]:checked').value;
-    return {
-      preferCore: v !== 'any',
-      allowLoops: v !== 'coreonly'
-    };
+    return document.querySelector('input[name="place"]:checked').value;
   }
 
   // ---------------- sequentie-meta ----------------
@@ -855,12 +853,13 @@ footer.foot li { margin-bottom: 3px; }
     }
     var lamp = readSettings();
     var crSt = readCrispr();
-    var pl = placement();
     var opts = {
       lamp: lamp, crispr: crSt, top: int('top', 3),
-      preferCore: pl.preferCore, allowLoops: pl.allowLoops,
+      placement: placement(),
       requireCrrna: true, autoRelax: $('relax').value === '1'
     };
+    state.lampSt = lamp;
+    state.placement = opts.placement;
     state.offset = inp.offset;
     state.name = inp.name;
     state.inputWarnings = inp.warnings;
@@ -956,10 +955,17 @@ footer.foot li { margin-bottom: 3px; }
     facts.push('<b>' + data.sets.length + ' set' + (data.sets.length > 1 ? 's' : '') + '</b> gevonden');
     facts.push('LAMP <b>' + temp + ' &deg;C</b>');
     facts.push('Tm F1c/B1c <b>' + $('tminner').value + '</b>, F2/B2 <b>' + $('tmmid').value + '</b>');
-    if (placement().preferCore) {
-      facts.push('core <b>&ge; ' + E.effectiveCoreMin(state.crSt) + ' nt</b> voor PAM ' + state.crSt.pam + '+spacer');
+    var st2 = E.constrain(state.lampSt, state.crSt, state.placement);
+    if (state.placement === 'core') {
+      facts.push('core <b>&ge; ' + st2.core[0] + ' nt</b> voor PAM ' + state.crSt.pam + '+spacer');
+    } else {
+      facts.push('loop <b>&ge; ' + st2.loop_room_any + ' nt</b>');
+      facts.push('F2&ndash;F1c tot <b>' + st2.f2_to_f1[1] + ' nt</b>');
     }
     facts.push(data.ms + ' ms');
+    if (state.placement === 'loop-keep' && st2.f2_to_f1[1] > 70) {
+      notes.push({ kind: 'warn', text: '<strong>De loop is fors opgerekt.</strong> Om crRNA en loop-primer naast elkaar te laten passen loopt de F2&ndash;F1c afstand op tot ' + st2.f2_to_f1[1] + ' nt, ruim boven de 40&ndash;60 nt die Primer Explorer aanhoudt. Dat geeft een grotere dumbbell-lus en kan de LAMP vertragen. Werkt het niet, probeer dan de optie waarbij je een loop-primer laat vallen.' });
+    }
     showNotes(notes, facts);
 
     var box = $('results');
@@ -1049,11 +1055,13 @@ footer.foot li { margin-bottom: 3px; }
     ];
     list.forEach(function (row) {
       var d = el('div', 'order' + (row[1] ? '' : ' none'));
+      if (row[0] === 'LF' || row[0] === 'LB') d.id = 'ord-' + idx + '-' + row[0];
       d.appendChild(el('div', 'nm', row[0]));
       var sq = el('div', 'sq');
       if (row[1]) {
         sq.appendChild(document.createTextNode(row[1]));
         if (row[2]) sq.appendChild(el('em', null, row[2]));
+        if (row[0] === 'LF' || row[0] === 'LB') sq.appendChild(el('span', 'cmark'));
       } else {
         sq.textContent = 'geen geschikte ' + row[0] + ' in de loop-regio';
       }
@@ -1108,7 +1116,7 @@ footer.foot li { margin-bottom: 3px; }
     }
     card.appendChild(sec);
 
-    setTimeout(function () { drawSeq(s, idx); }, 0);
+    setTimeout(function () { drawSeq(s, idx); markConflict(s, idx); }, 0);
     return card;
   }
 
@@ -1179,10 +1187,29 @@ footer.foot li { margin-bottom: 3px; }
       }
       var s = state.res[idx];
       drawSeq(s, idx);
+      markConflict(s, idx);
       var tr = document.getElementById('tr-' + idx);
       if (tr) tr.parentNode.replaceChild(buildTrack(s, idx), tr);
     });
     return b;
+  }
+
+  /* Streept de loop-primer door die je moet laten vallen voor het gekozen
+   * crRNA, zodat hij niet per ongeluk mee besteld wordt. */
+  function markConflict(s, idx) {
+    var site = pickedSite(s, idx);
+    ['LF', 'LB'].forEach(function (nm) {
+      var row = document.getElementById('ord-' + idx + '-' + nm);
+      if (!row) return;
+      var bad = !!(site && site.conflict === nm);
+      if (bad) { row.classList.add('conflict'); } else { row.classList.remove('conflict'); }
+      var mark = row.querySelector('.cmark');
+      if (mark) {
+        mark.textContent = bad
+          ? 'niet bestellen: het gekozen crRNA ligt hier overheen'
+          : '';
+      }
+    });
   }
 
   function pickedSite(s, idx) {

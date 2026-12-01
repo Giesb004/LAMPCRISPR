@@ -77,31 +77,56 @@ Let op bij de condities: de gangbare Tm-vensters zijn zonder Mg²⁺ gedefinieer
 Zet je `--mg 8`, dan stijgt elke Tm met ongeveer 8 à 10 °C en moet je de
 vensters navenant verhogen, anders keurt het programma alles af.
 
-## De crRNA-plek: drie opties, op voorkeur gesorteerd
+## Waar komt het crRNA? Drie keuzes met elk een prijs
 
-**1. In de core, tussen F1c en B1c (standaard, aanbevolen).**
-Dit stuk zit in elk LAMP-amplicon en wordt door geen enkele primer bezet,
-dus **LF én LB blijven beide bruikbaar**. Daarom forceert het programma de
-core-regio standaard groot genoeg voor PAM + protospacer (bij `NTTN` en een
-spacer van 23 nt: ≥ 29 nt). Zonder die eis ontwerpt een designer prachtige
-sets met een core van 19 nt, waar het crRNA simpelweg niet in past.
+Het crRNA moet ergens in het amplicon passen, en elke plek kost iets anders.
+Kies met `--placement`.
 
-**2. In de loopF- of loopB-regio.** Dan moet die ene loop-primer weg. Het
-rapport noemt dat expliciet (`! conflict: laat primer LF weg`). Alleen
-relevant als de core geen bruikbare PAM heeft; `--no-core-pref` zet de
-core-eis uit en laat dit toe.
+### `core` (standaard)
 
-**3. Geen PAM te vinden?** Zie de notities hieronder — met `NTTN` is dat
-zeldzaam.
+Het crRNA ligt tussen F1c en B1c. Dat stuk wordt door geen enkele primer
+bezet, dus **LF en LB blijven allebei bruikbaar**. Het programma dwingt de
+core daarvoor af op minstens PAM + langste spacer + 2 nt. Zonder die eis
+ontwerpt een designer prachtige sets met een core van 19 nt, waar het crRNA
+simpelweg niet in past.
 
-Hoe permissief `NTTN` is: alleen posities 2 en 3 staan vast, dus ongeveer
-1 op de 16 posities per streng is een PAM, ofwel ~12 % over beide strengen.
-In een core van 30 nt zitten er daarom meestal meerdere. Het rapport toont
-de vijf beste, één per PAM-positie.
+Prijs: F1c en B1c worden uit elkaar geduwd, dus het amplicon wordt groter.
 
-Scores voor crRNA-kandidaten belonen GC rond 50 %, straffen `TTTT` in de
-spacer en homopolymeren, en geven een bonus aan `TTTN`-achtige PAM's — die
-zijn voor Cas12a het sterkst, ook binnen het ruimere `NTTN`.
+### `loop-replace`
+
+Het crRNA ligt in een loop-regio, over LF of LB heen. **Die ene loop-primer
+laat je weg.** De core hoeft niet te groeien, dus dit geeft het **kortste
+amplicon** — en korter amplificeert sneller.
+
+Prijs: je verliest de versnelling van die loop-primer.
+
+### `loop-keep`
+
+Het crRNA ligt in een loop-regio *naast* de loop-primer, zonder overlap. De
+loop wordt daarvoor opgerekt tot ongeveer 50 nt, zodat primer en protospacer
+er allebei in passen. **LF en LB blijven allebei staan.**
+
+Prijs: de F2–F1c afstand loopt op tot ~95 nt, ruim boven de 40–60 nt die
+Primer Explorer aanhoudt. Dat geeft een grotere dumbbell-lus en het
+**grootste amplicon** van de drie. Het programma waarschuwt hiervoor.
+
+### Hoe dat uitpakt
+
+Op het meegeleverde testfragment, met AapCas12b:
+
+| plaatsing | F2–B2 | F3–B3 | loop-primers |
+|-----------|-------|-------|--------------|
+| `core` | 144 bp | 227 bp | LF en LB bruikbaar |
+| `loop-replace` | 146–170 bp | **194–240 bp** | één vervalt |
+| `loop-keep` | 190–199 bp | 240–266 bp | allebei behouden |
+
+Een plek in een loop-regio telt alleen als conflict wanneer hij de
+loop-primer daadwerkelijk **overlapt**. Ligt het crRNA ernaast, dan kunnen
+beide gewoon gebruikt worden.
+
+Hoe permissief de PAM is bepaalt hoe makkelijk dit lukt: bij `NTTN` staan
+alleen posities 2 en 3 vast, dus ongeveer 1 op de 16 posities per streng is
+een PAM. Bij `TTN` (Cas12b) is dat 1 op de 4 en vind je vrijwel altijd iets.
 
 ## Andere enzymen
 
@@ -212,8 +237,7 @@ Belangrijk voordat je oligo's bestelt:
 | `--json` | machineleesbare uitvoer, coördinaten 1-based |
 | `--enzyme`, `--pam`, `--pam-side`, `--spacer-len` | CRISPR-instellingen |
 | `--reaction-temp` | LAMP-temperatuur in °C (standaard 65); schuift de Tm-vensters mee |
-| `--no-core-pref` | crRNA mag ook in een loop-regio, core niet vergroten |
-| `--no-loops` | crRNA alléén in de core |
+| `--placement` | `core`, `loop-replace` of `loop-keep` (zie hierboven) |
 | `--allow-no-crrna` | ook sets zonder crRNA-plek tonen |
 | `--want-loops 0/1/2` | hoeveel loop-primers je wil (standaard 2) |
 | `--core MIN,MAX`, `--amplicon MIN,MAX` | afstanden overschrijven |

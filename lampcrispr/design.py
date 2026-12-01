@@ -50,6 +50,7 @@ class Settings:
     gap_f3_f2: tuple[int, int] = (0, 25)      # F2.start - F3.end
     amplicon: tuple[int, int] = (120, 200)    # B2.end - F2.start
     core: tuple[int, int] = (0, 100)          # B1.start - F1.end
+    loop_room_any: int = 0    # minstens een loop-regio zo groot (0 = geen eis)
     max_f3_b3: int = 300                      # B3.end - F3.start
 
     # condities voor Tm-berekening
@@ -391,6 +392,12 @@ def design(seq: str, st: Settings | None = None) -> list[LampSet]:
                         continue
                     if b.outer.end - f.outer.start > st.max_f3_b3:
                         continue
+                    if st.loop_room_any:
+                        # minstens een van beide loops moet groot genoeg zijn
+                        room_f = f.inner.start - f.mid.end
+                        room_b = b.mid.start - b.inner.end
+                        if max(room_f, room_b) < st.loop_room_any:
+                            continue
                     lf = _best_loop(seq, f.mid.end, f.inner.start, "LF", "-",
                                     st, loop_cache)
                     lb = _best_loop(seq, b.inner.end, b.mid.start, "LB", "+",

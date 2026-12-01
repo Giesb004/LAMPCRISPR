@@ -24,6 +24,10 @@ def make_seq(n: int = 800, seed: int = 11) -> str:
 
 SEQ = make_seq()
 SETS = run(SEQ, LampSettings(), cr.Settings(), top=5)
+SETS_REPLACE = run(SEQ, LampSettings(), cr.Settings(), top=3,
+                   placement="loop-replace")
+SETS_KEEP = run(SEQ, LampSettings(), cr.Settings(), top=3,
+                placement="loop-keep")
 
 
 def test_er_zijn_sets():
@@ -125,15 +129,34 @@ def test_core_site_raakt_geen_enkele_primer():
                     f"crRNA overlapt {o.name}")
 
 
-def test_core_conflict_wordt_gemeld():
+def test_core_plaatsing_levert_alleen_core_plekken():
     for s in SETS:
+        assert s.crispr
         for site in s.crispr:
-            if site.region == "core":
-                assert site.conflict == ""
-            elif site.region == "loopF" and s.lf is not None:
-                assert site.conflict == "LF"
-            elif site.region == "loopB" and s.lb is not None:
-                assert site.conflict == "LB"
+            assert site.region == "core"
+            assert site.conflict == ""
+
+
+def test_conflict_alleen_bij_echte_overlap():
+    """Een crRNA naast de loop-primer kost die primer niet."""
+    for s in SETS_REPLACE + SETS_KEEP:
+        for site in s.crispr:
+            assert site.region in ("loopF", "loopB")
+            prim = s.lf if site.region == "loopF" else s.lb
+            overlapt = (prim is not None and site.start < prim.end
+                        and prim.start < site.end)
+            assert bool(site.conflict) == overlapt
+
+
+def test_loop_keep_behoudt_de_loop_primers():
+    """Bij loop-keep mag het crRNA nooit over een loop-primer liggen."""
+    for s in SETS_KEEP:
+        for site in s.crispr:
+            prim = s.lf if site.region == "loopF" else s.lb
+            if prim is None:
+                continue
+            assert site.end <= prim.start or site.start >= prim.end
+            assert site.conflict == ""
 
 
 def test_cas9_preset_pam_aan_de_3_kant():
