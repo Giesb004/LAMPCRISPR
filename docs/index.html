@@ -208,7 +208,46 @@ textarea:focus-visible, input:focus-visible, select:focus-visible, button:focus-
 .row.three { grid-template-columns: 1fr 1fr 1fr; }
 .hintline { font-family: var(--mono); font-size: 11px; color: var(--fg-dim); line-height: 1.5; }
 .hintline b { color: var(--fg); font-weight: 600; }
-.enz-note { font-size: 11.5px; color: var(--fg-dim); margin: -4px 0 10px; }
+/* Uitleg zit achter een (i) zodat de kolom leesbaar blijft. */
+.infobtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin-left: 5px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--panel-2);
+  color: var(--fg-dim);
+  font-family: var(--sans);
+  font-size: 10px;
+  font-weight: 700;
+  font-style: italic;
+  line-height: 1;
+  cursor: pointer;
+  flex: none;
+  vertical-align: middle;
+}
+.infobtn:hover { border-color: var(--accent); color: var(--accent); }
+.infobtn[aria-expanded="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+.infotext {
+  margin: 6px 0 2px;
+  padding: 7px 10px;
+  border-left: 2px solid var(--accent);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--panel-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--fg-dim);
+}
+.infotext b { color: var(--fg); font-weight: 600; }
+.radios .infobtn { margin-left: 4px; }
 .seqmeta {
   display: flex;
   gap: 12px;
@@ -531,11 +570,11 @@ footer.foot li { margin-bottom: 3px; }
         <div class="eyebrow">CRISPR</div>
         <div class="row">
           <div>
-            <label for="enzyme">Enzym</label>
+            <label for="enzyme">Enzym<button type="button" class="infobtn" data-info="enznote" aria-expanded="false" aria-controls="enznote" title="uitleg">i</button></label>
             <select id="enzyme"></select>
           </div>
         </div>
-        <div class="enz-note" id="enznote"></div>
+        <div class="infotext" id="enznote" hidden></div>
         <div class="row three">
           <div>
             <label for="pam">PAM (IUPAC)</label>
@@ -576,11 +615,14 @@ footer.foot li { margin-bottom: 3px; }
           <legend>Waar mag het crRNA liggen?</legend>
           <div class="radios">
             <label><input type="radio" name="place" value="core" checked>
-              <span>In de core <span class="hint">&mdash; de core wordt groter gemaakt zodat PAM+spacer erin passen. LF en LB blijven allebei bruikbaar; het amplicon wordt er wel groter van.</span></span></label>
+              <span>In de core <span class="hint">&mdash; LF en LB blijven bruikbaar</span><button type="button" class="infobtn" data-info="uitleg-core" aria-expanded="false" aria-controls="uitleg-core" title="uitleg">i</button></span></label>
+            <div class="infotext" id="uitleg-core" hidden>De core tussen F1c en B1c wordt groter gemaakt zodat PAM en spacer erin passen. Daar bindt geen enkele primer, dus LF en LB blijven allebei bruikbaar. De prijs: F1c en B1c worden uit elkaar geduwd, dus het amplicon wordt langer.</div>
             <label><input type="radio" name="place" value="loop-replace">
-              <span>In een loop, primer vervalt <span class="hint">&mdash; het crRNA ligt over LF of LB heen, dus die laat je weg. De core hoeft niet te groeien: kortste amplicon.</span></span></label>
+              <span>In een loop, primer vervalt <span class="hint">&mdash; kortste amplicon</span><button type="button" class="infobtn" data-info="uitleg-replace" aria-expanded="false" aria-controls="uitleg-replace" title="uitleg">i</button></span></label>
+            <div class="infotext" id="uitleg-replace" hidden>Het crRNA ligt over LF of LB heen, dus die ene loop-primer laat je weg. De core hoeft niet te groeien, wat het kortste amplicon oplevert &mdash; en korter amplificeert sneller. De prijs: je levert een loop-primer in, en het crRNA ligt naast de plek waar FIP of BIP elke ronde opnieuw aanhecht.</div>
             <label><input type="radio" name="place" value="loop-keep">
-              <span>In een loop, primers behouden <span class="hint">&mdash; de loop wordt groter zodat crRNA en loop-primer er naast elkaar in passen. LF en LB blijven staan; grootste amplicon.</span></span></label>
+              <span>In een loop, primers behouden <span class="hint">&mdash; grootste amplicon</span><button type="button" class="infobtn" data-info="uitleg-keep" aria-expanded="false" aria-controls="uitleg-keep" title="uitleg">i</button></span></label>
+            <div class="infotext" id="uitleg-keep" hidden>De loop wordt opgerekt tot ongeveer 50 nt zodat crRNA en loop-primer er naast elkaar in passen zonder overlap. LF en LB blijven allebei staan. De prijs: de F2&ndash;F1c afstand loopt op tot ~95 nt, ruim boven de 40&ndash;60 die Primer Explorer aanhoudt, en het amplicon wordt het langst van de drie.</div>
           </div>
         </fieldset>
 
@@ -588,7 +630,8 @@ footer.foot li { margin-bottom: 3px; }
 
         <div class="group">
         <div class="eyebrow">Resultaten</div>
-        <div class="hintline" style="margin-bottom:9px">Het F2&ndash;F1c venster van 55&ndash;90 nt laat vanzelf 20&ndash;45 nt loop-ruimte over, dus LF en LB passen er in de regel allebei in.</div>
+        <div class="hintline" style="margin-bottom:9px">LF en LB passen er in de regel allebei in<button type="button" class="infobtn" data-info="uitleg-loops" aria-expanded="false" aria-controls="uitleg-loops" title="uitleg">i</button></div>
+        <div class="infotext" id="uitleg-loops" hidden>Het F2&ndash;F1c venster staat op 55&ndash;90 nt, geijkt op 41 gepubliceerde sets (p5&ndash;p95: 59&ndash;85 nt). Daar blijft vanzelf 20&ndash;45 nt loop-ruimte over. De vaak geciteerde richtlijn van 40&ndash;60 nt laat die ruimte niet: twee primers van ~22 nt vullen dat venster al bijna helemaal.</div>
         <div class="row">
           <div style="max-width:150px">
             <label for="top">Aantal sets</label>
@@ -1772,6 +1815,18 @@ footer.foot li { margin-bottom: 3px; }
   });
 
   // ---------------- events ----------------
+  /* Eén handler voor alle (i)-knoppen, ook voor die later worden gemaakt. */
+  document.addEventListener('click', function (ev) {
+    var knop = ev.target.closest ? ev.target.closest('.infobtn') : null;
+    if (!knop) return;
+    var doel = document.getElementById(knop.getAttribute('data-info'));
+    if (!doel) return;
+    ev.preventDefault();
+    var openen = doel.hidden;
+    doel.hidden = !openen;
+    knop.setAttribute('aria-expanded', String(openen));
+  });
+
   var resizeTimer = null;
   window.addEventListener('resize', function () {
     clearTimeout(resizeTimer);
