@@ -185,7 +185,7 @@
       tm_outer: [58.0, 63.0], tm_mid: [58.0, 63.0], tm_inner: [63.0, 67.0],
       tm_loop: [58.0, 68.0], tm_loop_relaxed: [52.0, 72.0],
       gc: [40.0, 65.0], max_homopolymer: 4, dg_end_max: -3.5,
-      f2_to_f1: [40, 68], gap_f3_f2: [0, 25], amplicon: [120, 200],
+      f2_to_f1: [40, 68], gap_f3_f2: [0, 60], amplicon: [120, 200],
       core: [0, 100], max_f3_b3: 300, loop_room_any: 0,
       loop_room_target: 22, dedupe_grid: 4,
       dnac_nM: 250.0, na_mM: 50.0, mg_mM: 0.0, dntp_mM: 0.0,

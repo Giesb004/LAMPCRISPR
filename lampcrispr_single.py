@@ -212,7 +212,7 @@ class LampSettings:
 
     # afstanden (nt)
     f2_to_f1: tuple[int, int] = (40, 68)      # F1.end - F2.start
-    gap_f3_f2: tuple[int, int] = (0, 25)      # F2.start - F3.end
+    gap_f3_f2: tuple[int, int] = (0, 60)      # F2.start - F3.end
     amplicon: tuple[int, int] = (120, 200)    # B2.end - F2.start
     core: tuple[int, int] = (0, 100)          # B1.start - F1.end
     loop_room_any: int = 0    # minstens een loop-regio zo groot (0 = geen eis)

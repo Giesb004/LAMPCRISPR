@@ -44,7 +44,7 @@ Standaardwaarden, grotendeels de Primer Explorer / Eiken-conventies:
 - 3'-eind dG37 (laatste 5 nt) ≤ −3,5 kcal/mol
 - F2 5' → F1c 5' (= `F1.end − F2.start`): 40–68 nt, opgerekt tot 76 nt
   zodra je beide loop-primers wilt (zie hieronder)
-- gat F3 → F2: 0–25 nt
+- gat F3 → F2: 0–60 nt
 - F2 → B2 (amplicon): 120–200 nt; F3 → B3 ≤ 300 nt
 - core (F1c–B1c): minimaal PAM + langste protospacer + 2 nt
 
@@ -224,6 +224,46 @@ Op GitHub wordt dezelfde map door GitHub Pages geserveerd, ingesteld op
 Settings → Pages → Source "Deploy from a branch" → branch `main`, map
 `/docs`. Het bestand `docs/.nojekyll` zorgt dat Pages de bestanden
 ongemoeid doorgeeft in plaats van ze door Jekyll te halen.
+
+## Getoetst aan een gepubliceerde set
+
+De LAMP-primers uit de STOPCovid-publicatie (Joung et al., [PMC7273289][stop])
+zijn experimenteel gevalideerd op het SARS-CoV-2 N-gen. Teruggerekend op
+NC_045512.2 zien ze er zo uit, naast de criteria die dit programma hanteert:
+
+| | gepubliceerd | criterium hier | |
+|---|---|---|---|
+| gat F3 → F2 | 57 nt | 0–60 | past |
+| F2 → F1c | 82 nt | 40–68 | buiten |
+| B1c → B2 | 70 nt | 40–68 | buiten |
+| gat B2 → B3 | 52 nt | 0–60 | past |
+| F2 → B2 | 178 nt | 120–200 | past |
+| core F1c–B1c | 26 nt | 0–100 | past |
+| F3 → B3 | 326 nt | ≤ 300 | buiten |
+
+**Deze set zou hier dus worden afgekeurd**, op de F2→F1c afstand en de
+totale lengte. Dat zegt niet dat de set slecht is — hij werkt aantoonbaar —
+maar dat de criteria hier strenger zijn dan de praktijk. Wie een bestaande
+set wil narekenen, moet `--f2f1` en `--maxf3b3` verruimen.
+
+Op datzelfde N-gen levert dit programma wél bruikbare sets: F3–B3 262–288 bp
+met beide loop-primers, en een F2–B2 van 177 bp tegenover de 178 bp van de
+gepubliceerde set.
+
+### De Tm's verdienen een waarschuwing
+
+Berekend met de standaardcondities hier (50 mM Na⁺, geen Mg²⁺) liggen de acht
+gepubliceerde primers op 54–59 °C, ruim onder de vensters van 58–63 en 63–67.
+Met LAMP-buffer erbij (8 mM Mg²⁺, 1,4 mM dNTP) stijgt elke Tm met ongeveer
+10 °C en komen ze op 63–69 °C, nu juist ietsje bóven die vensters.
+
+Een Tm-venster betekent dus alleen iets samen met de condities waaronder het
+is berekend. De vensters hier komen uit de Primer Explorer-conventie, de
+Tm-berekening uit SantaLucia bij 50 mM Na⁺ zonder Mg²⁺, en die twee horen
+niet per se bij elkaar. Reken je met `--mg 8`, verhoog dan de Tm-vensters
+navenant; het programma waarschuwt daarvoor.
+
+[stop]: https://pmc.ncbi.nlm.nih.gov/articles/PMC7273289/
 
 ## Wat dit programma níét doet
 
