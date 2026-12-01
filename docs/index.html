@@ -20,15 +20,16 @@
   --bad: #a3182f;
   --bad-bg: #fbdde2;
 
-  /* F-primers in koele tinten, B-primers in warme; per rol vormen ze een paar */
+  /* Gekozen op contrast tussen BUURPRIMERS: LF grenst aan F2 en F1c, LB aan
+     B1c en B2, dus die moeten juist sterk van elkaar verschillen. */
   --c-f3: #27467a;  --c-f3-bg: #d8dff0;
   --c-f2: #0c7d73;  --c-f2-bg: #cbe8e4;
+  --c-lf: #a66a00;  --c-lf-bg: #f7e3bf;
   --c-f1: #4a41cc;  --c-f1-bg: #dcdafa;
-  --c-lf: #0b8aa8;  --c-lf-bg: #cdeaf4;
-  --c-b3: #6b6a12;  --c-b3-bg: #ecebc4;
-  --c-b2: #2a7a46;  --c-b2-bg: #d3ebdb;
   --c-b1: #8a3bb8;  --c-b1-bg: #eddaf8;
-  --c-lb: #ab5212;  --c-lb-bg: #f8e2cc;
+  --c-lb: #2a7a46;  --c-lb-bg: #d3ebdb;
+  --c-b2: #b04a22;  --c-b2-bg: #f8ddd0;
+  --c-b3: #6b6a12;  --c-b3-bg: #ecebc4;
   --c-cr: #b01038;  --c-cr-bg: #fbd5de;
 
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
@@ -54,12 +55,12 @@
 
     --c-f3: #93a9d8;  --c-f3-bg: #1e2a44;
     --c-f2: #52d8c8;  --c-f2-bg: #0d4540;
+    --c-lf: #e3b25a;  --c-lf-bg: #43320c;
     --c-f1: #a9a4fd;  --c-f1-bg: #2b2962;
-    --c-lf: #52cbe8;  --c-lf-bg: #0b3c4a;
-    --c-b3: #cfcd68;  --c-b3-bg: #3a3a0d;
-    --c-b2: #74d396;  --c-b2-bg: #123a23;
     --c-b1: #d79bf2;  --c-b1-bg: #3a1c4d;
-    --c-lb: #eda876;  --c-lb-bg: #46260f;
+    --c-lb: #74d396;  --c-lb-bg: #123a23;
+    --c-b2: #f0a07e;  --c-b2-bg: #4a2416;
+    --c-b3: #cfcd68;  --c-b3-bg: #3a3a0d;
     --c-cr: #fba2b0;  --c-cr-bg: #4a1324;
     color-scheme: dark;
   }
@@ -82,12 +83,12 @@
 
   --c-f3: #93a9d8;  --c-f3-bg: #1e2a44;
   --c-f2: #52d8c8;  --c-f2-bg: #0d4540;
+  --c-lf: #e3b25a;  --c-lf-bg: #43320c;
   --c-f1: #a9a4fd;  --c-f1-bg: #2b2962;
-  --c-lf: #52cbe8;  --c-lf-bg: #0b3c4a;
-  --c-b3: #cfcd68;  --c-b3-bg: #3a3a0d;
-  --c-b2: #74d396;  --c-b2-bg: #123a23;
   --c-b1: #d79bf2;  --c-b1-bg: #3a1c4d;
-  --c-lb: #eda876;  --c-lb-bg: #46260f;
+  --c-lb: #74d396;  --c-lb-bg: #123a23;
+  --c-b2: #f0a07e;  --c-b2-bg: #4a2416;
+  --c-b3: #cfcd68;  --c-b3-bg: #3a3a0d;
   --c-cr: #fba2b0;  --c-cr-bg: #4a1324;
   color-scheme: dark;
 }
@@ -1219,7 +1220,9 @@ footer.foot li { margin-bottom: 3px; }
         d.style.left = (100 * (it.o.start - a0) / span) + '%';
         d.style.width = (100 * (it.o.end - it.o.start) / span) + '%';
         d.style.background = 'var(--c-' + it.style + '-bg)';
-        d.style.boxShadow = 'inset 0 0 0 1px var(--c-' + it.style + ')';
+        d.style.boxShadow = 'inset 0 0 0 1.5px var(--c-' + it.style + ')';
+        d.style.color = 'var(--c-' + it.style + ')';
+        d.style.fontWeight = '600';
         d.textContent = it.text;
         d.title = it.text + ' ' + (off(it.o.start) + 1) + '-' + off(it.o.end);
         L.appendChild(d);
@@ -1394,6 +1397,14 @@ footer.foot li { margin-bottom: 3px; }
         sp.style.background = 'var(--c-' + p.style + '-bg)';
         sp.style.color = 'var(--fg)';
         shadow.push('inset 0 -2px 0 0 var(--c-' + p.style + ')');
+        // randje op de echte begin- en eindgrens, zodat twee primers die aan
+        // elkaar grenzen (F2/LF, LF/F1c, B1c/LB, LB/B2) niet in elkaar lopen
+        if (i === p.o.start) {
+          shadow.push('inset 2px 0 0 0 var(--c-' + p.style + ')');
+        }
+        if (j === p.o.end) {
+          shadow.push('inset -2px 0 0 0 var(--c-' + p.style + ')');
+        }
         sp.title = p.name + '  ' + (off(p.o.start) + 1) + '-' + off(p.o.end);
       }
       if (cr) {
@@ -1449,9 +1460,10 @@ footer.foot li { margin-bottom: 3px; }
 
   function legend() {
     var L = el('div', 'legend');
+    // in de volgorde waarin ze langs de sequentie liggen
     var items = [
-      ['f3', 'F3'], ['f2', 'F2'], ['f1', 'F1c'], ['lf', 'LF'],
-      ['b1', 'B1c'], ['b2', 'B2'], ['b3', 'B3'], ['lb', 'LB'],
+      ['f3', 'F3'], ['f2', 'F2'], ['lf', 'LF'], ['f1', 'F1c'],
+      ['b1', 'B1c'], ['lb', 'LB'], ['b2', 'B2'], ['b3', 'B3'],
       ['cr', 'crRNA-target']
     ];
     items.forEach(function (it) {
