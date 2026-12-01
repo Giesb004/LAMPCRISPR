@@ -20,11 +20,16 @@
   --bad: #a3182f;
   --bad-bg: #fbdde2;
 
-  --c-outer: #42526b;  --c-outer-bg: #e0e7f0;
-  --c-mid:   #0d6b63;  --c-mid-bg:   #cbebe6;
-  --c-inner: #4a41d8;  --c-inner-bg: #dcdbfb;
-  --c-loop:  #a1490a;  --c-loop-bg:  #fae4c4;
-  --c-cr:    #b01038;  --c-cr-bg:    #fbd5de;
+  /* F-primers in koele tinten, B-primers in warme; per rol vormen ze een paar */
+  --c-f3: #27467a;  --c-f3-bg: #d8dff0;
+  --c-f2: #0c7d73;  --c-f2-bg: #cbe8e4;
+  --c-f1: #4a41cc;  --c-f1-bg: #dcdafa;
+  --c-lf: #0b8aa8;  --c-lf-bg: #cdeaf4;
+  --c-b3: #6b6a12;  --c-b3-bg: #ecebc4;
+  --c-b2: #2a7a46;  --c-b2-bg: #d3ebdb;
+  --c-b1: #8a3bb8;  --c-b1-bg: #eddaf8;
+  --c-lb: #ab5212;  --c-lb-bg: #f8e2cc;
+  --c-cr: #b01038;  --c-cr-bg: #fbd5de;
 
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
   --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -47,11 +52,15 @@
     --bad: #ff9aa8;
     --bad-bg: #42121d;
 
-    --c-outer: #a3b2c6;  --c-outer-bg: #2b3542;
-    --c-mid:   #63e6d5;  --c-mid-bg:   #0f4740;
-    --c-inner: #a9b0fd;  --c-inner-bg: #2b2a5e;
-    --c-loop:  #f2c662;  --c-loop-bg:  #46330f;
-    --c-cr:    #fba2b0;  --c-cr-bg:    #4a1324;
+    --c-f3: #93a9d8;  --c-f3-bg: #1e2a44;
+    --c-f2: #52d8c8;  --c-f2-bg: #0d4540;
+    --c-f1: #a9a4fd;  --c-f1-bg: #2b2962;
+    --c-lf: #52cbe8;  --c-lf-bg: #0b3c4a;
+    --c-b3: #cfcd68;  --c-b3-bg: #3a3a0d;
+    --c-b2: #74d396;  --c-b2-bg: #123a23;
+    --c-b1: #d79bf2;  --c-b1-bg: #3a1c4d;
+    --c-lb: #eda876;  --c-lb-bg: #46260f;
+    --c-cr: #fba2b0;  --c-cr-bg: #4a1324;
     color-scheme: dark;
   }
 }
@@ -71,11 +80,15 @@
   --bad: #ff9aa8;
   --bad-bg: #42121d;
 
-  --c-outer: #a3b2c6;  --c-outer-bg: #2b3542;
-  --c-mid:   #63e6d5;  --c-mid-bg:   #0f4740;
-  --c-inner: #a9b0fd;  --c-inner-bg: #2b2a5e;
-  --c-loop:  #f2c662;  --c-loop-bg:  #46330f;
-  --c-cr:    #fba2b0;  --c-cr-bg:    #4a1324;
+  --c-f3: #93a9d8;  --c-f3-bg: #1e2a44;
+  --c-f2: #52d8c8;  --c-f2-bg: #0d4540;
+  --c-f1: #a9a4fd;  --c-f1-bg: #2b2962;
+  --c-lf: #52cbe8;  --c-lf-bg: #0b3c4a;
+  --c-b3: #cfcd68;  --c-b3-bg: #3a3a0d;
+  --c-b2: #74d396;  --c-b2-bg: #123a23;
+  --c-b1: #d79bf2;  --c-b1-bg: #3a1c4d;
+  --c-lb: #eda876;  --c-lb-bg: #46260f;
+  --c-cr: #fba2b0;  --c-cr-bg: #4a1324;
   color-scheme: dark;
 }
 
@@ -365,7 +378,7 @@ tr.rel td.num.tm { color: var(--warn); }
   border-radius: var(--radius);
   padding: 9px 11px;
 }
-.seqline { white-space: pre; line-height: 1.45; }
+.seqline { white-space: pre; line-height: 1.6; }
 .seqline .pos { color: var(--fg-dim); font-size: 11px; }
 .seqblk { margin-bottom: 9px; }
 .seqblk:last-child { margin-bottom: 0; }
@@ -681,10 +694,8 @@ footer.foot li { margin-bottom: 3px; }
     'TTCGTACCTTGGGGGTCGTTACCACTCTGTTCCCACGAGCGGCATTTCTGGATGGCCAGCTTTTGACATTTAATTTCACCCATAAACCAGCGTAAAGCTG';
 
   var REGION_STYLE = {
-    F3: 'outer', B3: 'outer',
-    F2: 'mid', B2: 'mid',
-    F1: 'inner', B1: 'inner',
-    LF: 'loop', LB: 'loop'
+    F3: 'f3', F2: 'f2', F1: 'f1', LF: 'lf',
+    B3: 'b3', B2: 'b2', B1: 'b1', LB: 'lb'
   };
   var LABELS = { F1: 'F1c', B1: 'B1c' };
   function label(name) { return LABELS[name] || name; }
@@ -1216,16 +1227,16 @@ footer.foot li { margin-bottom: 3px; }
     }
 
     holder.appendChild(lane([
-      { o: s.f3, style: 'outer', text: 'F3' },
-      { o: s.f2, style: 'mid', text: 'F2' },
-      { o: s.f1, style: 'inner', text: 'F1c' },
-      { o: s.b1, style: 'inner', text: 'B1c' },
-      { o: s.b2, style: 'mid', text: 'B2' },
-      { o: s.b3, style: 'outer', text: 'B3' }
+      { o: s.f3, style: 'f3', text: 'F3 \u2192' },
+      { o: s.f2, style: 'f2', text: 'F2 \u2192' },
+      { o: s.f1, style: 'f1', text: '\u2190 F1c' },
+      { o: s.b1, style: 'b1', text: 'B1c \u2192' },
+      { o: s.b2, style: 'b2', text: '\u2190 B2' },
+      { o: s.b3, style: 'b3', text: '\u2190 B3' }
     ]));
     holder.appendChild(lane([
-      { o: s.lf, style: 'loop', text: 'LF' },
-      { o: s.lb, style: 'loop', text: 'LB' }
+      { o: s.lf, style: 'lf', text: '\u2190 LF' },
+      { o: s.lb, style: 'lb', text: 'LB \u2192' }
     ]));
     var site = pickedSite(s, idx);
     holder.appendChild(lane(site ? [{ o: site, style: 'cr', text: 'crRNA' }] : []));
@@ -1245,9 +1256,8 @@ footer.foot li { margin-bottom: 3px; }
    * heeft dezelfde sequentie als de plus-streng, '-' als de min-streng; daar
    * hoort hij dus ook getekend te worden. */
   function primerAt(s, i, strand) {
-    var list = [[s.f3, 'outer'], [s.f2, 'mid'], [s.f1, 'inner'],
-                [s.b1, 'inner'], [s.b2, 'mid'], [s.b3, 'outer'],
-                [s.lf, 'loop'], [s.lb, 'loop']];
+    var list = [[s.f3, 'f3'], [s.f2, 'f2'], [s.f1, 'f1'], [s.lf, 'lf'],
+                [s.b1, 'b1'], [s.b2, 'b2'], [s.b3, 'b3'], [s.lb, 'lb']];
     for (var k = 0; k < list.length; k++) {
       var o = list[k][0];
       if (o && o.strand === strand && i >= o.start && i < o.end) {
@@ -1307,17 +1317,21 @@ footer.foot li { margin-bottom: 3px; }
       }
       var sp = el('span', 'b' + (out ? ' out' : ''));
       sp.textContent = txt;
+      var shadow = [];
       if (p) {
         sp.style.background = 'var(--c-' + p.style + '-bg)';
         sp.style.color = 'var(--fg)';
+        shadow.push('inset 0 -2px 0 0 var(--c-' + p.style + ')');
         sp.title = p.name + '  ' + (off(p.o.start) + 1) + '-' + off(p.o.end);
       }
       if (cr) {
-        sp.style.boxShadow = 'inset 0 -2px 0 0 var(--c-cr)';
+        // crRNA krijgt een streep boven, zodat het naast een primer leesbaar blijft
+        shadow.push('inset 0 2px 0 0 var(--c-cr)');
         if (!p) sp.style.background = 'var(--c-cr-bg)';
         sp.style.fontWeight = '600';
-        sp.title = 'crRNA-target';
+        sp.title = (p ? p.name + ' + ' : '') + 'crRNA-target';
       }
+      if (shadow.length) sp.style.boxShadow = shadow.join(', ');
       line.appendChild(sp);
       i = j;
     }
@@ -1360,14 +1374,16 @@ footer.foot li { margin-bottom: 3px; }
   function legend() {
     var L = el('div', 'legend');
     var items = [
-      ['outer', 'F3 / B3'], ['mid', 'F2 / B2'], ['inner', 'F1c / B1c'],
-      ['loop', 'LF / LB'], ['cr', 'crRNA-target']
+      ['f3', 'F3'], ['f2', 'F2'], ['f1', 'F1c'], ['lf', 'LF'],
+      ['b1', 'B1c'], ['b2', 'B2'], ['b3', 'B3'], ['lb', 'LB'],
+      ['cr', 'crRNA-target']
     ];
     items.forEach(function (it) {
       var k = el('span', 'k');
       var c = el('span', 'chip');
       c.style.background = 'var(--c-' + it[0] + '-bg)';
-      c.style.boxShadow = 'inset 0 0 0 1px var(--c-' + it[0] + ')';
+      c.style.boxShadow = 'inset 0 -2px 0 0 var(--c-' + it[0] + '), ' +
+        'inset 0 0 0 1px var(--c-' + it[0] + ')';
       k.appendChild(c);
       k.appendChild(document.createTextNode(it[1]));
       L.appendChild(k);
