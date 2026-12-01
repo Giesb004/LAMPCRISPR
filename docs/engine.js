@@ -853,20 +853,10 @@
   };
 
   /* Pas de afstandseisen aan zodat het crRNA er ook echt in past. */
+  /* Het F2-F1c venster wordt hier niet meer opgerekt voor de loop-primers: op
+   * de gepubliceerde waarden (55-90 nt) blijft er vanzelf 20-45 nt loop-ruimte
+   * over. Oprekken zou een venster dat iemand zelf krapper zet stil overrulen. */
   function constrain(lampSt, crSt, placement) {
-    /* Wie LF en LB allebei wil, heeft ruimte nodig: twee primers van ~22 nt
-     * vullen het Primer Explorer-venster van 40-60 al bijna helemaal, en dan
-     * blijft er geen 21 nt over voor een loop-primer. Het venster schuift dus
-     * mee met wat je vraagt; dat kost amplicongrootte. */
-    if (lampSt.want_loops >= 2) {
-      var dWant = lampSt.len_f2[1] + lampSt.loop_room_target
-                + lampSt.len_f1[1] + 10;
-      if (lampSt.f2_to_f1[1] < dWant) {
-        lampSt = Object.assign({}, lampSt, {
-          f2_to_f1: [lampSt.f2_to_f1[0], dWant]
-        });
-      }
-    }
     var need = crSt.pam.length + crSt.spacer_len[1] + 2;
     if (placement === 'core') {
       if (lampSt.core[0] < need) {

@@ -1010,18 +1010,12 @@ def run_with_notes(seq: str, lamp_st: LampSettings | None = None,
 
 def constrain(lamp_st: LampSettings, cr_st: CrisprSettings,
               placement: str) -> LampSettings:
-    """Pas de afstandseisen aan zodat crRNA en loop-primers er echt in passen."""
-    # Wie LF en LB allebei wil, heeft ruimte nodig: twee primers van ~22 nt
-    # vullen het Primer Explorer-venster van 40-60 al bijna helemaal, en dan
-    # blijft er geen 21 nt over voor een loop-primer. Het venster schuift dus
-    # mee met wat je vraagt; dat kost amplicongrootte.
-    if lamp_st.want_loops >= 2:
-        d_need = (lamp_st.len_f2[1] + lamp_st.loop_room_target
-                  + lamp_st.len_f1[1] + 10)
-        if lamp_st.f2_to_f1[1] < d_need:
-            lamp_st = replace(lamp_st,
-                              f2_to_f1=(lamp_st.f2_to_f1[0], d_need))
+    """Pas de afstandseisen aan zodat het crRNA er ook echt in past.
 
+    Het F2-F1c venster wordt hier niet meer opgerekt voor de loop-primers: op
+    de gepubliceerde waarden (55-90 nt) blijft er vanzelf 20-45 nt loop-ruimte
+    over. Oprekken zou een venster dat iemand zelf krapper zet stil overrulen.
+    """
     need = len(cr_st.pam) + cr_st.spacer_len[1] + 2
     if placement == "core":
         # De core moet PAM+spacer kunnen herbergen, anders ontwerpt het

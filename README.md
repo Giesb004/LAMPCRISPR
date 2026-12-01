@@ -59,31 +59,19 @@ Lukt het met de standaardeisen niet (AT- of GC-rijk target), dan worden de
 eisen in stappen verruimd en wordt op stderr gemeld wát er is losgelaten.
 Uitschakelen met `--no-relax`.
 
-## Waarom LF en LB zo vaak ontbreken
+## Loop-primers
 
-Een loop-primer moet passen in de ruimte tussen F2 en F1c, en die ruimte is
-wat er overblijft van het F2→F1c venster nadat beide primers hun plek hebben.
-Bij een venster van 40–68 nt en twee primers van elk ~22 nt blijft er hooguit
-~24 nt over, en een loop-primer van 16 nt haalt met ~51 °C zelfs het ruime
-nood-venster niet. In de praktijk heb je 20–22 nt ruimte nodig.
+Een loop-primer moet passen in de ruimte tussen F2 en F1c. Bij het oude
+venster van 40–68 nt bleef daar na twee primers van ~22 nt te weinig van over,
+en ontbrak LF of LB vrijwel altijd. Met het op gepubliceerde sets geijkte
+venster van 55–90 nt blijft er vanzelf 20–45 nt loop-ruimte over, precies wat
+de gepubliceerde sets laten zien (p5–p95: 20–39 nt aan de F-kant, 21–44 aan de
+B-kant), en komen LF en LB er in de regel allebei in.
 
-Op het testfragment, met de standaardinstellingen:
-
-| F2→F1c venster | sets met LF én LB |
-|----------------|-------------------|
-| 40–68 (Primer Explorer) | 1 van 729 |
-| 40–76 | 159 van 455 |
-| 40–84 | 400 van 422 |
-
-Daarom rekt `want_loops = 2` het venster zelf op tot
-`len_f2.max + loop_room_target + len_f1.max + 10`, standaard 76 nt. Dat levert
-in vrijwel elke set beide loop-primers op, maar maakt het amplicon ongeveer
-25 bp groter. Wil je een kort amplicon, zet het dan op `1` (minstens één) of
-`0`.
-
-Dat primers elders strak tegen elkaar liggen is geen probleem: overlap is hard
-uitgesloten, en de gaten tussen F3/F2 en B2/B3 mogen van Primer Explorer 0 nt
-zijn.
+`want_loops` blijft als voorkeur bestaan voor krappere eigen vensters: staat
+hij op 2 en lukken beide loop-primers niet, dan krijgt zo'n set een strafpunt.
+Bij de standaardinstellingen verandert hij niets meer, en daarom staat hij
+niet in de webversie.
 
 ## Reactietemperatuur
 

@@ -574,19 +574,11 @@ footer.foot li { margin-bottom: 3px; }
 
         <div class="group">
         <div class="eyebrow">Resultaten</div>
-        <div class="hintline" style="margin-bottom:9px">Twee primers van ~22 nt vullen het F2&ndash;F1c venster van 40&ndash;68 nt bijna helemaal. Wil je LF en LB allebei, dan wordt dat venster opgerekt zodat er ~22 nt loop-ruimte overblijft &mdash; en groeit het amplicon mee.</div>
-        <div class="row two">
-          <div>
+        <div class="hintline" style="margin-bottom:9px">Het F2&ndash;F1c venster van 55&ndash;90 nt laat vanzelf 20&ndash;45 nt loop-ruimte over, dus LF en LB passen er in de regel allebei in.</div>
+        <div class="row">
+          <div style="max-width:150px">
             <label for="top">Aantal sets</label>
             <input type="number" id="top" value="3" min="1" max="20">
-          </div>
-          <div>
-            <label for="wantloops">Loop-primers gewenst</label>
-            <select id="wantloops">
-              <option value="2" selected>LF en LB (groter amplicon)</option>
-              <option value="1">minstens &eacute;&eacute;n</option>
-              <option value="0">optioneel</option>
-            </select>
           </div>
         </div>
 
@@ -742,7 +734,6 @@ footer.foot li { margin-bottom: 3px; }
     st.mg_mM = num('mg', 0);
     st.dntp_mM = num('dntp', 0);
     st.dnac_nM = num('dnac', 250);
-    st.want_loops = parseInt($('wantloops').value, 10);
     return st;
   }
 
@@ -963,9 +954,6 @@ footer.foot li { margin-bottom: 3px; }
       facts.push('loop <b>&ge; ' + st2.loop_room_any + ' nt</b>');
     }
     facts.push('F2&ndash;F1c <b>' + st2.f2_to_f1[0] + '&ndash;' + st2.f2_to_f1[1] + ' nt</b>');
-    if (st2.f2_to_f1[1] > state.lampSt.f2_to_f1[1] && state.lampSt.want_loops >= 2) {
-      notes.push({ kind: 'info', text: 'Je vraagt om <strong>LF en LB allebei</strong>, maar het F2&ndash;F1c venster stond op ' + state.lampSt.f2_to_f1[0] + '&ndash;' + state.lampSt.f2_to_f1[1] + ' nt. Twee primers van ~22 nt vullen dat al bijna helemaal, dus is het opgerekt naar ' + st2.f2_to_f1[1] + ' nt om ruimte voor een loop-primer te houden; dat maakt het amplicon groter. Onder <em>Resultaten</em> kun je "Loop-primers gewenst" op <em>minstens &eacute;&eacute;n</em> zetten voor een korter amplicon.' });
-    }
     if (criteriaVernieuwd) {
       notes.push({ kind: 'warn', text: '<strong>De criteria zijn herijkt sinds je vorige bezoek.</strong> Je browser had nog de oude grenzen bewaard; die zijn vervangen door de huidige standaard. Eigen keuzes zoals enzym, temperatuur en zoekbereik zijn behouden.' });
       criteriaVernieuwd = false;
@@ -1590,7 +1578,7 @@ footer.foot li { margin-bottom: 3px; }
    * andere standaardwaarden heeft: anders blijft een browser rekenen met
    * grenzen van voor een herijking, zonder dat iemand dat ziet. */
   var KEUZE_FIELDS = ['from', 'to', 'reactemp', 'enzyme', 'pam', 'pamside',
-    'crgc', 'spmin', 'spmax', 'scaffold', 'top', 'wantloops', 'relax'];
+    'crgc', 'spmin', 'spmax', 'scaffold', 'top', 'relax'];
   var CRITERIA_FIELDS = ['tmouter', 'tmmid', 'tminner', 'tmloop', 'gc',
     'lenouter', 'lenmid', 'leninner', 'lenloop', 'dgend', 'f2f1', 'gapf3',
     'amp', 'core', 'maxf3b3', 'na', 'mg', 'dntp', 'dnac'];
@@ -1642,7 +1630,7 @@ footer.foot li { margin-bottom: 3px; }
     put('enzyme', DEFAULT_ENZYME);
     put('crgc', c.gc[0] + '-' + c.gc[1]);
     applyEnzyme();
-    put('top', 3); put('wantloops', String(d.want_loops));
+    put('top', 3);
     fillDefaults();
     put('relax', '1'); put('from', ''); put('to', ''); put('reactemp', 65);
     document.querySelector('input[name="place"][value="core"]').checked = true;
@@ -1700,7 +1688,6 @@ footer.foot li { margin-bottom: 3px; }
     $('mg').value = d.mg_mM;
     $('dntp').value = d.dntp_mM;
     $('dnac').value = d.dnac_nM;
-    $('wantloops').value = String(d.want_loops);
   }
 
   /* Zet PAM, spacerlengte en scaffold op de waarden van het gekozen enzym. */
