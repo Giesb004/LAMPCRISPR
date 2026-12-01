@@ -365,8 +365,28 @@ tr.rel td.num.tm { color: var(--warn); }
   border-radius: var(--radius);
   padding: 9px 11px;
 }
-.seqline { white-space: pre; }
+.seqline { white-space: pre; line-height: 1.45; }
 .seqline .pos { color: var(--fg-dim); font-size: 11px; }
+.seqblk { margin-bottom: 9px; }
+.seqblk:last-child { margin-bottom: 0; }
+.seqview .b.out { color: var(--fg-dim); }
+.locator {
+  position: relative;
+  height: 10px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--panel-2);
+  margin-bottom: 4px;
+}
+.locator .win {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+}
+.loccap { font-family: var(--mono); font-size: 10px; color: var(--fg-dim); margin-bottom: 10px; font-variant-numeric: tabular-nums; }
 .seqview .b { border-radius: 1px; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 13px; margin-top: 9px; font-family: var(--mono); font-size: 10.5px; color: var(--fg-dim); }
 .legend span.k { display: inline-flex; align-items: center; gap: 5px; }
@@ -1052,7 +1072,7 @@ footer.foot li { margin-bottom: 3px; }
 
     // ---- kaart ----
     sec = el('div', 'section');
-    sec.appendChild(el('div', 'eyebrow', 'Kaart van het amplicon'));
+    sec.appendChild(el('div', 'eyebrow', 'Kaart en sequentie'));
     sec.appendChild(buildTrack(s, idx));
     var sv = el('div');
     sv.id = 'sv-' + idx;
@@ -1145,8 +1165,6 @@ footer.foot li { margin-bottom: 3px; }
         rows[i].setAttribute('aria-pressed', i === k ? 'true' : 'false');
       }
       var s = state.res[idx];
-      var holder = document.getElementById('sv-' + idx);
-      holder.innerHTML = '';
       drawSeq(s, idx);
       var tr = document.getElementById('tr-' + idx);
       if (tr) tr.parentNode.replaceChild(buildTrack(s, idx), tr);
@@ -1164,6 +1182,21 @@ footer.foot li { margin-bottom: 3px; }
     var a0 = s.amplicon[0], a1 = s.amplicon[1], span = a1 - a0;
     var holder = el('div', 'track');
     holder.id = 'tr-' + idx;
+
+    // waar ligt dit amplicon in het hele geplakte fragment?
+    var total = state.seq.length;
+    if (total > span) {
+      var loc = el('div', 'locator');
+      var win = el('div', 'win');
+      win.style.left = (100 * a0 / total) + '%';
+      win.style.width = Math.max(0.7, 100 * span / total) + '%';
+      win.title = 'amplicon ' + (off(a0) + 1) + '-' + off(a1);
+      loc.appendChild(win);
+      holder.appendChild(loc);
+      holder.appendChild(el('div', 'loccap', 'fragment ' + (off(0) + 1) +
+        '\u2013' + off(total) + ' (' + total + ' nt) \u00b7 amplicon ' +
+        (off(a0) + 1) + '\u2013' + off(a1)));
+    }
 
     function lane(items) {
       var L = el('div', 'lane');
@@ -1205,61 +1238,124 @@ footer.foot li { margin-bottom: 3px; }
     return holder;
   }
 
-  function regionAt(s, site, i) {
-    if (within(s.f3, i)) return 'outer';
-    if (within(s.f2, i)) return 'mid';
-    if (within(s.f1, i)) return 'inner';
-    if (within(s.b1, i)) return 'inner';
-    if (within(s.b2, i)) return 'mid';
-    if (within(s.b3, i)) return 'outer';
-    if (s.lf && within(s.lf, i)) return 'loop';
-    if (s.lb && within(s.lb, i)) return 'loop';
+  var MAX_FULL = 10000;    // boven deze lengte alleen het amplicon met flanken
+  var COMPL = { A: 'T', C: 'G', G: 'C', T: 'A', N: 'N' };
+
+  /* Welke primer ligt op positie i van deze streng? Een primer met strand '+'
+   * heeft dezelfde sequentie als de plus-streng, '-' als de min-streng; daar
+   * hoort hij dus ook getekend te worden. */
+  function primerAt(s, i, strand) {
+    var list = [[s.f3, 'outer'], [s.f2, 'mid'], [s.f1, 'inner'],
+                [s.b1, 'inner'], [s.b2, 'mid'], [s.b3, 'outer'],
+                [s.lf, 'loop'], [s.lb, 'loop']];
+    for (var k = 0; k < list.length; k++) {
+      var o = list[k][0];
+      if (o && o.strand === strand && i >= o.start && i < o.end) {
+        return { style: list[k][1], name: label(o.name), o: o };
+      }
+    }
     return null;
   }
-  function within(o, i) { return o && i >= o.start && i < o.end; }
+
+  /* Hoeveel basen passen er op een regel? Gemeten in plaats van geraden, zodat
+   * de sequentie de volle breedte vult. */
+  function charsPerLine(view, padw) {
+    var probe = document.createElement('span');
+    probe.style.visibility = 'hidden';
+    probe.textContent = 'ACGTACGTAC';
+    view.appendChild(probe);
+    var cw = probe.getBoundingClientRect().width / 10;
+    view.removeChild(probe);
+    if (!cw) return 60;
+    var avail = view.clientWidth - 26 - (padw + 4) * cw;
+    var n = Math.floor(avail / cw / 10) * 10;
+    return Math.max(20, Math.min(n, 300));
+  }
+
+  function strandLine(s, site, seq, start, end, strand, padw) {
+    var line = el('div', 'seqline');
+    var gut = el('span', 'pos');
+    gut.textContent = (strand === '+' ? String(off(start) + 1) : '')
+      .padStart(padw, ' ') + ' ' + (strand === '+' ? '+' : '\u2212') + ' ';
+    line.appendChild(gut);
+
+    var onStrand = function (i) {
+      return !!(site && site.strand === strand &&
+                i >= site.start && i < site.end);
+    };
+    var outside = function (i) {
+      return i < s.amplicon[0] || i >= s.amplicon[1];
+    };
+    var styleOf = function (i) {
+      var p = primerAt(s, i, strand);
+      return p ? p.style : null;
+    };
+
+    var i = start;
+    while (i < end) {
+      var p = primerAt(s, i, strand);
+      var st = p ? p.style : null;
+      var cr = onStrand(i);
+      var out = outside(i);
+      var j = i + 1;
+      while (j < end && styleOf(j) === st && onStrand(j) === cr &&
+             outside(j) === out) { j++; }
+
+      var txt = seq.slice(i, j);
+      if (strand === '-') {
+        txt = txt.replace(/[ACGTN]/g, function (c) { return COMPL[c] || 'N'; });
+      }
+      var sp = el('span', 'b' + (out ? ' out' : ''));
+      sp.textContent = txt;
+      if (p) {
+        sp.style.background = 'var(--c-' + p.style + '-bg)';
+        sp.style.color = 'var(--fg)';
+        sp.title = p.name + '  ' + (off(p.o.start) + 1) + '-' + off(p.o.end);
+      }
+      if (cr) {
+        sp.style.boxShadow = 'inset 0 -2px 0 0 var(--c-cr)';
+        if (!p) sp.style.background = 'var(--c-cr-bg)';
+        sp.style.fontWeight = '600';
+        sp.title = 'crRNA-target';
+      }
+      line.appendChild(sp);
+      i = j;
+    }
+    return line;
+  }
 
   function drawSeq(s, idx) {
     var holder = document.getElementById('sv-' + idx);
     if (!holder) return;
-    var a0 = s.amplicon[0], a1 = s.amplicon[1];
+    holder.innerHTML = '';
+    var seq = state.seq;
     var site = pickedSite(s, idx);
-    var view = el('div', 'seqview');
-    var per = 60;
-    var padw = String(off(a1)).length;
 
-    for (var start = a0; start < a1; start += per) {
-      var end = Math.min(start + per, a1);
-      var line = el('div', 'seqline');
-      var pos = el('span', 'pos');
-      pos.textContent = String(off(start) + 1).padStart(padw, ' ') + '  ';
-      line.appendChild(pos);
-
-      var i = start;
-      while (i < end) {
-        var reg = regionAt(s, site, i);
-        var isCr = site && i >= site.start && i < site.end;
-        var j = i;
-        while (j < end && regionAt(s, site, j) === reg &&
-               (!!(site && j >= site.start && j < site.end)) === !!isCr) { j++; }
-        var span = el('span', 'b');
-        span.textContent = s_seq().slice(i, j);
-        if (reg) {
-          span.style.background = 'var(--c-' + reg + '-bg)';
-          span.style.color = 'var(--fg)';
-        }
-        if (isCr) {
-          span.style.boxShadow = 'inset 0 -2px 0 0 var(--c-cr)';
-          if (!reg) span.style.background = 'var(--c-cr-bg)';
-          span.style.fontWeight = '600';
-        }
-        line.appendChild(span);
-        i = j;
-      }
-      view.appendChild(line);
+    var lo = 0, hi = seq.length, clipped = false;
+    if (seq.length > MAX_FULL) {           // anders wordt het onwerkbaar groot
+      lo = Math.max(0, s.amplicon[0] - 300);
+      hi = Math.min(seq.length, s.amplicon[1] + 300);
+      clipped = true;
     }
+
+    var view = el('div', 'seqview');
     holder.appendChild(view);
+    var padw = String(off(hi)).length;
+    var per = charsPerLine(view, padw);
+
+    for (var start = lo; start < hi; start += per) {
+      var end = Math.min(start + per, hi);
+      var blk = el('div', 'seqblk');
+      blk.appendChild(strandLine(s, site, seq, start, end, '+', padw));
+      blk.appendChild(strandLine(s, site, seq, start, end, '-', padw));
+      view.appendChild(blk);
+    }
+    if (clipped) {
+      holder.appendChild(el('div', 'cr-note', 'Het fragment is ' + seq.length +
+        ' nt. Hier staat het amplicon met 300 nt aan weerszijden; de rest is ' +
+        'weggelaten om de pagina werkbaar te houden.'));
+    }
   }
-  function s_seq() { return state.seq; }
 
   function legend() {
     var L = el('div', 'legend');
@@ -1277,7 +1373,9 @@ footer.foot li { margin-bottom: 3px; }
       L.appendChild(k);
     });
     var note = el('span', 'k');
-    note.textContent = 'F1c, B2, B3 en LF zijn het omgekeerd complement van de gemarkeerde regio';
+    note.textContent = "+ streng 5'\u21923' boven, \u2212 streng 3'\u21925' eronder" +
+      ' \u00b7 elke primer staat op de streng waar hij dezelfde sequentie heeft' +
+      ' \u00b7 gedimde basen liggen buiten het F3\u2013B3 amplicon';
     L.appendChild(note);
     return L;
   }
@@ -1480,6 +1578,15 @@ footer.foot li { margin-bottom: 3px; }
   });
 
   // ---------------- events ----------------
+  var resizeTimer = null;
+  window.addEventListener('resize', function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      if (!state.res) return;
+      state.res.forEach(function (st, i) { drawSeq(st, i); });
+    }, 200);
+  });
+
   $('form').addEventListener('submit', function (ev) { ev.preventDefault(); run(); });
   $('seq').addEventListener('input', function () {
     state.isDemo = false;
