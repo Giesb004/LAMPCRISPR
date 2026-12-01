@@ -380,7 +380,8 @@ tr.rel td.num.tm { color: var(--warn); }
 }
 .seqline { white-space: pre; line-height: 1.6; }
 .seqline .pos { color: var(--fg-dim); font-size: 11px; }
-.seqblk { margin-bottom: 9px; }
+.seqblk { margin-bottom: 13px; }
+.seqlbl { font-weight: 600; line-height: 1.25; }
 .seqblk:last-child { margin-bottom: 0; }
 .seqview .b.out { color: var(--fg-dim); }
 .locator {
@@ -1282,6 +1283,77 @@ footer.foot li { margin-bottom: 3px; }
     return Math.max(20, Math.min(n, 300));
   }
 
+  /* Regel met primernamen, uitgelijnd op de kolommen van de sequentie.
+   * De pijlpunt staat aan het 3'-eind: forward wijst naar rechts en wordt
+   * rechts uitgelijnd, reverse wijst naar links en staat links. */
+  function labelLine(s, site, seq, start, end, strand, padw) {
+    var n = end - start;
+    var chars = [], styles = [], i;
+    for (i = 0; i < n; i++) { chars.push(' '); styles.push(null); }
+
+    var list = [[s.f3, 'f3'], [s.f2, 'f2'], [s.f1, 'f1'], [s.lf, 'lf'],
+                [s.b1, 'b1'], [s.b2, 'b2'], [s.b3, 'b3'], [s.lb, 'lb']];
+    var any = false;
+    list.forEach(function (it) {
+      var o = it[0];
+      if (!o || o.strand !== strand) return;
+      var a = Math.max(o.start, start), b = Math.min(o.end, end);
+      if (a >= b) return;
+      var c0 = a - start, w = b - a;
+      var nm = label(o.name);
+      var txt = strand === '+' ? nm + ' \u2192' : '\u2190 ' + nm;
+      if (txt.length > w) txt = nm;
+      if (txt.length > w) return;              // te smal stukje: naam weglaten
+      var at = strand === '+' ? c0 + w - txt.length : c0;
+      for (var k = 0; k < txt.length; k++) {
+        chars[at + k] = txt[k];
+        styles[at + k] = it[1];
+      }
+      any = true;
+    });
+    // het crRNA krijgt ook een naam, maar alleen waar nog ruimte vrij is
+    if (site && site.strand === strand) {
+      var ca = Math.max(site.start, start), cb = Math.min(site.end, end);
+      if (ca < cb) {
+        var cw = cb - ca, c0c = ca - start;
+        var ctxt = strand === '+' ? 'crRNA \u2192' : '\u2190 crRNA';
+        if (ctxt.length > cw) ctxt = 'crRNA';
+        if (ctxt.length <= cw) {
+          var cat = strand === '+' ? c0c + cw - ctxt.length : c0c;
+          var vrij = true;
+          for (var m = 0; m < ctxt.length; m++) {
+            if (styles[cat + m] !== null) { vrij = false; break; }
+          }
+          if (vrij) {
+            for (var q = 0; q < ctxt.length; q++) {
+              chars[cat + q] = ctxt[q];
+              styles[cat + q] = 'cr';
+            }
+            any = true;
+          }
+        }
+      }
+    }
+
+    if (!any) return null;
+
+    var line = el('div', 'seqline seqlbl');
+    var gut = el('span', 'pos');
+    gut.textContent = new Array(padw + 3).join(' ') + ' ';
+    line.appendChild(gut);
+    i = 0;
+    while (i < n) {
+      var st = styles[i], j = i + 1;
+      while (j < n && styles[j] === st) { j++; }
+      var sp = el('span');
+      sp.textContent = chars.slice(i, j).join('');
+      if (st) sp.style.color = 'var(--c-' + st + ')';
+      line.appendChild(sp);
+      i = j;
+    }
+    return line;
+  }
+
   function strandLine(s, site, seq, start, end, strand, padw) {
     var line = el('div', 'seqline');
     var gut = el('span', 'pos');
@@ -1360,8 +1432,12 @@ footer.foot li { margin-bottom: 3px; }
     for (var start = lo; start < hi; start += per) {
       var end = Math.min(start + per, hi);
       var blk = el('div', 'seqblk');
+      var top = labelLine(s, site, seq, start, end, '+', padw);
+      if (top) blk.appendChild(top);
       blk.appendChild(strandLine(s, site, seq, start, end, '+', padw));
       blk.appendChild(strandLine(s, site, seq, start, end, '-', padw));
+      var bot = labelLine(s, site, seq, start, end, '-', padw);
+      if (bot) blk.appendChild(bot);
       view.appendChild(blk);
     }
     if (clipped) {
@@ -1390,7 +1466,8 @@ footer.foot li { margin-bottom: 3px; }
     });
     var note = el('span', 'k');
     note.textContent = "+ streng 5'\u21923' boven, \u2212 streng 3'\u21925' eronder" +
-      ' \u00b7 elke primer staat op de streng waar hij dezelfde sequentie heeft' +
+      ' \u00b7 namen boven de sequentie zijn forward (\u2192), eronder reverse' +
+      ' (\u2190); de pijlpunt staat aan het 3\'-eind' +
       ' \u00b7 gedimde basen liggen buiten het F3\u2013B3 amplicon';
     L.appendChild(note);
     return L;
