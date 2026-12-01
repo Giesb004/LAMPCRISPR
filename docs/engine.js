@@ -63,9 +63,31 @@
    * waarden net onder de helft de verkeerde kant op gingen. */
   function rnd(x, n) {
     if (!isFinite(x)) return x;
+    /* Python's round() rondt een exacte decimale helft naar even; toFixed
+     * rondt die van nul af. Of het echt een helft is moet uit de werkelijke
+     * waarde van de double blijken: x * 10^n vermenigvuldigen rondt zelf al
+     * af, waardoor 3.7295 (in werkelijkheid 3.72949999...) ten onrechte als
+     * helft zou gelden. */
+    var abs = Math.abs(x);
+    var s = abs.toPrecision(20);
+    if (s.indexOf('e') < 0) {
+      var punt = s.indexOf('.');
+      if (punt >= 0) {
+        var dec = s.slice(punt + 1);
+        if (dec.length > n && dec.charAt(n) === '5' &&
+            /^0*$/.test(dec.slice(n + 1))) {
+          var f = Math.pow(10, n);
+          var fl = Math.floor(abs * f);
+          var even = (fl % 2 === 0) ? fl : fl + 1;
+          var uit = even / f;
+          return x < 0 ? -uit : uit;
+        }
+      }
+    }
     var r = Number(x.toFixed(n));
     return r === 0 ? 0 : r;
   }
+
 
   var _gcCache = new Map();
   function gcPercent(seq) {
@@ -182,10 +204,13 @@
   function lampDefaults() {
     return {
       len_f3: [17, 22], len_f2: [18, 22], len_f1: [18, 22], len_loop: [16, 24],
-      tm_outer: [58.0, 63.0], tm_mid: [58.0, 63.0], tm_inner: [63.0, 67.0],
-      tm_loop: [58.0, 68.0], tm_loop_relaxed: [52.0, 72.0],
-      gc: [40.0, 65.0], max_homopolymer: 4, dg_end_max: -3.5,
-      f2_to_f1: [40, 68], gap_f3_f2: [0, 60], amplicon: [120, 200],
+      /* Geijkt op 41 gepubliceerde LAMP-sets bij exact deze condities
+       * (50 mM Na+, geen Mg2+, 250 nM oligo). Andere condities vragen andere
+       * vensters: met 8 mM Mg2+ stijgt elke Tm ongeveer 10 graden. */
+      tm_outer: [50.0, 60.0], tm_mid: [50.0, 60.0], tm_inner: [54.0, 64.0],
+      tm_loop: [53.0, 62.0], tm_loop_relaxed: [47.0, 67.0],
+      gc: [30.0, 70.0], max_homopolymer: 4, dg_end_max: -3.5,
+      f2_to_f1: [55, 90], gap_f3_f2: [0, 60], amplicon: [120, 200],
       core: [0, 100], max_f3_b3: 300, loop_room_any: 0,
       loop_room_target: 22, dedupe_grid: 4,
       dnac_nM: 250.0, na_mM: 50.0, mg_mM: 0.0, dntp_mM: 0.0,

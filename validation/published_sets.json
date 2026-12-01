@@ -1,0 +1,1969 @@
+[
+ {
+  "titel": "Development of Loop-Mediated Isothermal Amplification Assays for Rapid and Sensitive Detec",
+  "accessie": "PX244090.1",
+  "bron": "PX244090.1 Areca palm velarivirus 1 isolate TCWP531 coat protein gene, complete cds",
+  "regios": {
+   "F3": [
+    0,
+    20
+   ],
+   "F2": [
+    21,
+    46
+   ],
+   "F1": [
+    71,
+    96
+   ],
+   "B1": [
+    102,
+    123
+   ],
+   "B2": [
+    159,
+    183
+   ],
+   "B3": [
+    183,
+    203
+   ]
+  },
+  "oligos": {
+   "F3": "CGATACACACAACAGTTTCA",
+   "B3": "CATTCTTTGCAGCTAATCGA",
+   "FIP": "GCCTTAAGTGCATTGACCGAATTTAAGTAGATAATAGGTCTTATGATTGG",
+   "BIP": "CAACGTGTTGCGAAGGTATGGCCTGATGGTACATAATTAATCTCA",
+   "F1c": "GCCTTAAGTGCATTGACCGAATTTA",
+   "F2": "AGTAGATAATAGGTCTTATGATTGG",
+   "B1c": "CAACGTGTTGCGAAGGTATGG",
+   "B2": "CCTGATGGTACATAATTAATCTCA",
+   "LF": null,
+   "LB": null
+  }
+ },
+ {
+  "titel": "Loop-mediated isothermal amplification linked a nanoparticles-based biosensor for detectin",
+  "accessie": "MK973061.1",
+  "bron": "MK973061.1 Human gammaherpesvirus 4 strain IM-3, complete genome",
+  "regios": {
+   "F3": [
+    0,
+    19
+   ],
+   "F2": [
+    19,
+    37
+   ],
+   "F1": [
+    60,
+    80
+   ],
+   "B1": [
+    89,
+    110
+   ],
+   "B2": [
+    150,
+    170
+   ],
+   "B3": [
+    172,
+    192
+   ],
+   "LF": [
+    37,
+    58
+   ],
+   "LB": [
+    110,
+    127
+   ]
+  },
+  "oligos": {
+   "F3": "AGGAATAAGCCCCCAGACA",
+   "B3": "ACCAGAAATAGCTGCAGGAC",
+   "FIP": "TAGCAACGCGAACCCCCTTGGGGGAGTGGGCTTGTTTG",
+   "BIP": "CTCAGTCCAGCGCGTTTACGTCTTTATACCAGGGGCAGTGG",
+   "F1c": "TAGCAACGCGAACCCCCTTG",
+   "F2": "GGGGAGTGGGCTTGTTTG",
+   "B1c": "CTCAGTCCAGCGCGTTTACGT",
+   "B2": "CTTTATACCAGGGGCAGTGG",
+   "LF": "CCCTGACCTTTGGTGAAGTCA",
+   "LB": "AAGCCAGACAGCAGCCA"
+  }
+ },
+ {
+  "titel": "Comparative evaluation of 14 hlyA-based loop-mediated isothermal amplification assays for ",
+  "accessie": "AL591824",
+  "bron": "AL591824.1 Listeria monocytogenes EGD-e, complete genome",
+  "regios": {
+   "F3": [
+    0,
+    20
+   ],
+   "F2": [
+    26,
+    44
+   ],
+   "F1": [
+    66,
+    91
+   ],
+   "B1": [
+    97,
+    122
+   ],
+   "B2": [
+    153,
+    174
+   ],
+   "B3": [
+    178,
+    197
+   ],
+   "LF": [
+    147,
+    170
+   ],
+   "LB": [
+    123,
+    148
+   ]
+  },
+  "oligos": {
+   "F3": "AGTTGTGAATGCAATTTCGA",
+   "B3": "CTGCGTTGTTAACGTTTGA",
+   "FIP": "AGGGAGAACATCTGGTTGATTTTCTCCTATCCAGGTGCTCTCG",
+   "BIP": "CGTGATTCATTAACACTCAGCATTGGTGGCATTTTTTACAACGATT",
+   "F1c": "AGGGAGAACATCTGGTTGATTTTCT",
+   "F2": "CCTATCCAGGTGCTCTCG",
+   "B1c": "CGTGATTCATTAACACTCAGCATTG",
+   "B2": "GTGGCATTTTTTACAACGATT",
+   "LF": "TAGGACTTGCAGGCGGAGATG",
+   "LB": "TTTGCCAGGTATGACTAATCAAGAC"
+  }
+ },
+ {
+  "titel": "A LAMP-based assay for rapid detection of human scabies using clinical skin scraping speci",
+  "accessie": "PV730306",
+  "bron": "PV730306.1 Sarcoptes scabiei isolate SNU-Ss-20 trypsin-like serine protease gene, partial",
+  "regios": {
+   "F3": [
+    0,
+    22
+   ],
+   "F2": [
+    25,
+    47
+   ],
+   "F1": [
+    83,
+    105
+   ],
+   "B1": [
+    130,
+    151
+   ],
+   "B2": [
+    173,
+    195
+   ],
+   "B3": [
+    195,
+    214
+   ],
+   "LF": [
+    47,
+    72
+   ],
+   "LB": [
+    153,
+    173
+   ]
+  },
+  "oligos": {
+   "F3": "CGAAGATCTTAGAGTAGCAGAC",
+   "B3": "GCCACATTTGTTACCCCAA",
+   "FIP": "GCACAAAACATTTGCTCGGTGACCTGTGGTAACTAGAGATGAGT",
+   "BIP": "GATTCGTGCAGAGGCGATTCAGAAACGATTCCTACTTGTACGC",
+   "F1c": "GCACAAAACATTTGCTCGGTGA",
+   "F2": "CCTGTGGTAACTAGAGATGAGT",
+   "B1c": "GATTCGTGCAGAGGCGATTCA",
+   "B2": "GAAACGATTCCTACTTGTACGC",
+   "LF": "GGCTCATCATGGTAGGCAACTTTAC",
+   "LB": "TGGCCCAGCTGTCTTGAATG"
+  }
+ },
+ {
+  "titel": "Development and validation of a LAMP assay for detection of genetically diverse Lactococcu",
+  "accessie": "PQ594021",
+  "bron": "PQ594021.1 Lactococcus phage vL_65, complete genome",
+  "regios": {
+   "F3": [
+    0,
+    19
+   ],
+   "F2": [
+    21,
+    44
+   ],
+   "F1": [
+    78,
+    102
+   ],
+   "B1": [
+    103,
+    127
+   ],
+   "B2": [
+    159,
+    182
+   ],
+   "B3": [
+    194,
+    218
+   ],
+   "LF": [
+    50,
+    75
+   ],
+   "LB": [
+    131,
+    156
+   ]
+  },
+  "oligos": {
+   "F3": "TGGGTAAAAGACGACGATT",
+   "B3": "CTGTCAGTCATTGATAAATTGAAG",
+   "FIP": "AGCGGGGTTAGCTTTAATGTATTTAGTCATTGGGTTTTCTATTATGC",
+   "BIP": "TAGGCTACACTTTAACACTTGAGGATTTTAGCCATTTTAACAGGGTT",
+   "F1c": "AGCGGGGTTAGCTTTAATGTATTT",
+   "F2": "AGTCATTGGGTTTTCTATTATGC",
+   "B1c": "TAGGCTACACTTTAACACTTGAGG",
+   "B2": "ATTTTAGCCATTTTAACAGGGTT",
+   "LF": "TTCACGTGCTTTCACACCGT",
+   "LB": "TCCGTTACCAAGTAATAAAGGTGCT"
+  }
+ },
+ {
+  "titel": "Establishment of a loop-mediated isothermal amplification-lateral flow dipstick assay for ",
+  "accessie": "FJ478159",
+  "bron": "FJ478159.2 Felid herpesvirus 1 strain C-27, complete genome",
+  "regios": {
+   "F3": [
+    0,
+    25
+   ],
+   "F2": [
+    37,
+    61
+   ],
+   "F1": [
+    81,
+    105
+   ],
+   "B1": [
+    106,
+    130
+   ],
+   "B2": [
+    158,
+    183
+   ],
+   "B3": [
+    191,
+    209
+   ],
+   "LF": [
+    61,
+    78
+   ],
+   "LB": [
+    130,
+    149
+   ]
+  },
+  "oligos": {
+   "F3": "GCAATGTATATATGATGTTGGTACA",
+   "B3": "TCCATTTTGGTCGGAGAG",
+   "FIP": "TCCGTTCATAGTGGGAGAAAATTTTTTAACAAAAAATACTAGTTGGCG",
+   "BIP": "TAGGCTCGTGGAAACTACAATAGTCTTTGAAAACACTGAATAATGTGTC",
+   "F1c": "TCCGTTCATAGTGGGAGAAAATTT",
+   "F2": "TTTAACAAAAAATACTAGTTGGCG",
+   "B1c": "TAGGCTCGTGGAAACTACAATAGT",
+   "B2": "CTTTGAAAACACTGAATAATGTGTC",
+   "LF": "GCTTCCCCCACCCATCA",
+   "LB": "TTCCGATTCGACGGAGTCA"
+  }
+ },
+ {
+  "titel": "Rapid detection of enterotoxigenic Bacillus cereus by loop-mediated isothermal amplificati",
+  "accessie": "AY789084.1",
+  "bron": "AY789084.1 Bacillus cereus isolate A6 enterotoxin FM (entFM) gene, complete cds",
+  "regios": {
+   "F3": [
+    0,
+    21
+   ],
+   "F2": [
+    21,
+    42
+   ],
+   "F1": [
+    80,
+    103
+   ],
+   "B1": [
+    111,
+    134
+   ],
+   "B2": [
+    166,
+    185
+   ],
+   "B3": [
+    191,
+    209
+   ]
+  },
+  "oligos": {
+   "F3": "GGTTATGTAAGTGCAGACTTC",
+   "B3": "TCAAAACCAGCAGGTGTT",
+   "FIP": "CGTCTTTACCTGGTTGTTGAACGGTTAAGTTTGTAAAAGGCGGA",
+   "BIP": "CCAACAACAGGTGGAGATACATCGCAGTTCTGTATGGTGAAC",
+   "F1c": "CGTCTTTACCTGGTTGTTGAACG",
+   "F2": "GTTAAGTTTGTAAAAGGCGGA",
+   "B1c": "CCAACAACAGGTGGAGATACATC",
+   "B2": "GCAGTTCTGTATGGTGAAC",
+   "LF": "GGTGACTGTGATCCTAACATTCTA",
+   "LB": "CGATGAGTAGTTTGACGAATCATCA"
+  }
+ },
+ {
+  "titel": "Development of Loop-Mediated Isothermal Amplification Assay for the Detection of aaic Posi",
+  "accessie": "NC_017626.1",
+  "bron": "NC_017626.1 Escherichia coli 042, complete sequence",
+  "regios": {
+   "F3": [
+    0,
+    23
+   ],
+   "F2": [
+    24,
+    48
+   ],
+   "F1": [
+    76,
+    100
+   ],
+   "B1": [
+    112,
+    136
+   ],
+   "B2": [
+    155,
+    178
+   ],
+   "B3": [
+    179,
+    200
+   ]
+  },
+  "oligos": {
+   "F3": "GGTTACTAAACACATACAAGACC",
+   "B3": "ACGACAATTCCAGAATGAGAT",
+   "FIP": "ACCTGATTTAGTTGATTCCCTACGTCTGGAGAACTTTTTTAAGAGAGG",
+   "BIP": "TCATTTAAGGTTGTTTATCAGGGGTGAATCATTATCATGAGCCAACA",
+   "F1c": "ACCTGATTTAGTTGATTCCCTACG",
+   "F2": "TCTGGAGAACTTTTTTAAGAGAGG",
+   "B1c": "TCATTTAAGGTTGTTTATCAGGGG",
+   "B2": "TGAATCATTATCATGAGCCAACA",
+   "LF": null,
+   "LB": null
+  }
+ },
+ {
+  "titel": "Rapid and Sensitive Detection of Schistosoma mansoni in the Intermediate Snail Hosts Using",
+  "accessie": "NC_002545",
+  "bron": "NC_002545.1 Schistosoma mansoni mitochondrion, complete genome",
+  "regios": {
+   "F3": [
+    0,
+    22
+   ],
+   "F2": [
+    23,
+    46
+   ],
+   "F1": [
+    83,
+    108
+   ],
+   "B1": [
+    139,
+    162
+   ],
+   "B2": [
+    180,
+    202
+   ],
+   "B3": [
+    205,
+    223
+   ]
+  },
+  "oligos": {
+   "F3": "TCGGTAATTTAAGACAGGTCTA",
+   "B3": "AGCGCCTGATTCTTCAAG",
+   "FIP": "CCTACTTCCGAGTCCTAAATCTGAGATGCTGCTAATATTATAGGTTGT",
+   "BIP": "ATAGTTTACGTACACATCGCCCGTACCATGTTACGACTTAACTCA",
+   "F1c": "CCTACTTCCGAGTCCTAAATCTGAG",
+   "F2": "ATGCTGCTAATATTATAGGTTGT",
+   "B1c": "ATAGTTTACGTACACATCGCCCG",
+   "B2": "TACCATGTTACGACTTAACTCA",
+   "LF": null,
+   "LB": null
+  }
+ },
+ {
+  "titel": "Development of a loop-mediated isothermal amplification (LAMP) assay for the detection of ",
+  "accessie": "KP231180.1",
+  "bron": "KP231180.1 Cyclospora cayetanensis mitochondrion, complete genome",
+  "regios": {
+   "F3": [
+    0,
+    24
+   ],
+   "F2": [
+    43,
+    61
+   ],
+   "F1": [
+    83,
+    104
+   ],
+   "B1": [
+    113,
+    134
+   ],
+   "B2": [
+    178,
+    198
+   ],
+   "B3": [
+    200,
+    225
+   ],
+   "LF": [
+    61,
+    83
+   ],
+   "LB": [
+    137,
+    159
+   ]
+  },
+  "oligos": {
+   "F3": "GGATATAATTTGGTAGTGGAACAT",
+   "B3": "GCTAAACTTCCCTTATTTTTTGTCT",
+   "FIP": "GATCACGCATGGATTCAGTGTCTGGAAGACGGAATCGTT",
+   "BIP": "CGGTCCCTGGCTGAATTTTATGAAACACACTTCCCTTCTCG",
+   "F1c": "GATCACGCATGGATTCAGTGT",
+   "F2": "CTGGAAGACGGAATCGTT",
+   "B1c": "CGGTCCCTGGCTGAATTTTAT",
+   "B2": "GAAACACACTTCCCTTCTCG",
+   "LF": "CCAGGACTACCTGACGCTTAGT",
+   "LB": "CCCAGGCTGGTTCAAAAAGTCA"
+  }
+ },
+ {
+  "titel": "Single-Tube Loop-Mediated Isothermal Amplification Assay Targeting the inlA Gene for Sensi",
+  "accessie": "HE999705",
+  "bron": "HE999705.1 Listeria monocytogenes N53-1 complete genome",
+  "regios": {
+   "F3": [
+    0,
+    20
+   ],
+   "F2": [
+    31,
+    54
+   ],
+   "F1": [
+    76,
+    101
+   ],
+   "B1": [
+    101,
+    122
+   ],
+   "B2": [
+    161,
+    180
+   ],
+   "B3": [
+    180,
+    202
+   ],
+   "LF": [
+    54,
+    76
+   ],
+   "LB": [
+    133,
+    158
+   ]
+  },
+  "oligos": {
+   "F3": "GTCTCAGGTGATGTAGAACT",
+   "B3": "TGTCTTTTAGGAAGTTTGTTGT",
+   "FIP": "CCGTCGATGATTTGAACTTCATCTTTCAAAAATTCTTCCTTCAAAGCC",
+   "BIP": "CAACCTCGGAGACTTACGAGAATAAGCAATGGGAACTCCT",
+   "F1c": "CCGTCGATGATTTGAACTTCATCTT",
+   "F2": "TCAAAAATTCTTCCTTCAAAGCC",
+   "B1c": "CAACCTCGGAGACTTACGAGA",
+   "B2": "ATAAGCAATGGGAACTCCT",
+   "LF": "TAGGACTTGCAGGCGGAGATG",
+   "LB": "GCCAAGAAAAGGTTACAAAGATGG"
+  }
+ },
+ {
+  "titel": "A sequence-specific, nanoparticle-based biosensor platform for rapid and visual identifica",
+  "accessie": "LR745632.1",
+  "bron": "LR745632.1 Hepatitis B virus EST, clone 5_RACE_EST_serum 2_pgRNA_clone_4, mRNA sequence",
+  "regios": {
+   "F3": [
+    0,
+    23
+   ],
+   "F2": [
+    23,
+    43
+   ],
+   "F1": [
+    63,
+    88
+   ],
+   "B1": [
+    94,
+    114
+   ],
+   "B2": [
+    153,
+    172
+   ],
+   "B3": [
+    172,
+    190
+   ],
+   "LF": [
+    45,
+    62
+   ],
+   "LB": [
+    130,
+    149
+   ]
+  },
+  "oligos": {
+   "F3": "TGACACGTATAAAGAATTTGGAG",
+   "B3": "CATCAACTCACCCCAACA",
+   "FIP": "GTCGAGAAGATCTCGAATAGAAGGACTTCTGTGGAGTTACTCTCT",
+   "BIP": "TCTGCTCTGTATCGGGAGGCCACAATAGCTTGCCTGAGA",
+   "F1c": "GTCGAGAAGATCTCGAATAGAAGGA",
+   "F2": "CTTCTGTGGAGTTACTCTCT",
+   "B1c": "TCTGCTCTGTATCGGGAGGC",
+   "B2": "CACAATAGCTTGCCTGAGA",
+   "LF": "AGAAGTCAGAAGGCAAA",
+   "LB": "CATTGTTCACCTCACCATA"
+  }
+ },
+ {
+  "titel": "Rapid On-Site Detection of Pseudomonas aeruginosa via ecfX-Targeted Loop-Mediated Isotherm",
+  "accessie": "CP025055.2",
+  "bron": "CP025055.2 Pseudomonas aeruginosa strain PB350 chromosome, complete genome",
+  "regios": {
+   "F3": [
+    0,
+    17
+   ],
+   "F2": [
+    33,
+    50
+   ],
+   "F1": [
+    76,
+    98
+   ],
+   "B1": [
+    109,
+    128
+   ],
+   "B2": [
+    151,
+    170
+   ],
+   "B3": [
+    173,
+    190
+   ],
+   "LF": [
+    58,
+    76
+   ],
+   "LB": [
+    129,
+    146
+   ]
+  },
+  "oligos": {
+   "F3": "AAGTTGCGGGCGATCTG",
+   "B3": "TCCGTGGTTCCGTCTCG",
+   "FIP": "GACCTCGCCCAGGATACTTTCGGGCTGCTCGACCGATTG",
+   "BIP": "CCGAACTGCCCAGGTGCTTGCCTATCAGGCGTTCCATG",
+   "F1c": "GACCTCGCCCAGGATACTTTCG",
+   "F2": "GGCTGCTCGACCGATTG",
+   "B1c": "CCGAACTGCCCAGGTGCTT",
+   "B2": "GCCTATCAGGCGTTCCATG",
+   "LF": "CCCAGTGGCTGAAATGGC",
+   "LB": "CGCAGGAAGCGCAGCAA"
+  }
+ },
+ {
+  "titel": "A Hydroxynaphthol Blue-Based Loop-Mediated Isothermal Amplification Assay for Closed-Tube ",
+  "accessie": "GQ924769.1",
+  "bron": "GQ924769.1 Salmonella enterica strain S-90 class I integron beta-lactamase OXA-30 (blaOXA",
+  "regios": {
+   "F3": [
+    0,
+    19
+   ],
+   "F2": [
+    22,
+    43
+   ],
+   "F1": [
+    66,
+    87
+   ],
+   "B1": [
+    87,
+    108
+   ],
+   "B2": [
+    146,
+    166
+   ],
+   "B3": [
+    177,
+    197
+   ],
+   "LB": [
+    119,
+    143
+   ]
+  },
+  "oligos": {
+   "F3": "GTTGTGCACGACGACATCA",
+   "B3": "GGATCAAAGAGTTCCTCCGC",
+   "FIP": "TGCAAGAATGTCATTGCGCTGCGTGGCGTTATCCAGCTAAGC",
+   "BIP": "GGTATCTTCGAGCCAGCCACGCCAAGGCAACGCTATGTTCT",
+   "F1c": "TGCAAGAATGTCATTGCGCTG",
+   "F2": "CGTGGCGTTATCCAGCTAAGC",
+   "B1c": "GGTATCTTCGAGCCAGCCACG",
+   "B2": "CCAAGGCAACGCTATGTTCT",
+   "LF": null,
+   "LB": "TCTGGCTATCTTGCTGACAAAAGC"
+  }
+ },
+ {
+  "titel": "Development of a cost-effective LAMP method for screening and monitoring enteropathogenic ",
+  "accessie": "CP009786.1",
+  "bron": "CP009786.1 Yersinia pseudotuberculosis strain 1, complete genome",
+  "regios": {
+   "F3": [
+    0,
+    23
+   ],
+   "F2": [
+    23,
+    48
+   ],
+   "F1": [
+    63,
+    88
+   ],
+   "B1": [
+    88,
+    109
+   ],
+   "B2": [
+    150,
+    170
+   ],
+   "B3": [
+    170,
+    193
+   ]
+  },
+  "oligos": {
+   "F3": "CGTTCAAATGATATTCCGATTGT",
+   "B3": "ACACAAACTGAATTTTACCATCT",
+   "FIP": "TCCCGACGTAATAAGCTTTATCGTAATTTTATAACAAAGAACCTTCTCGC",
+   "BIP": "CTGACTCGAAAGAATCTGGGGTTGTTCAGATCCCACTCTGG",
+   "F1c": "TCCCGACGTAATAAGCTTTATCGTA",
+   "F2": "ATTTTATAACAAAGAACCTTCTCGC",
+   "B1c": "CTGACTCGAAAGAATCTGGGG",
+   "B2": "TTGTTCAGATCCCACTCTGG",
+   "LF": "GTTGCGCCTCATGGCGATC",
+   "LB": "CGGATTTTATGGCGAGAATCTGACA"
+  }
+ },
+ {
+  "titel": "Development and validation of a multi-platform LAMP system for rapid HAdV-3 and HAdV-7 det",
+  "accessie": "AF515814.1",
+  "bron": "AF515814.1 Human adenovirus type 7 hexon protein gene, complete cds",
+  "regios": {
+   "F3": [
+    0,
+    20
+   ],
+   "F2": [
+    28,
+    47
+   ],
+   "F1": [
+    82,
+    104
+   ],
+   "B1": [
+    105,
+    127
+   ],
+   "B2": [
+    162,
+    181
+   ],
+   "B3": [
+    195,
+    214
+   ],
+   "LF": [
+    47,
+    69
+   ],
+   "LB": [
+    127,
+    146
+   ]
+  },
+  "oligos": {
+   "F3": "ACATGGTCCTGCAAAGTTCC",
+   "B3": "GTTGCATTGGCAGGGATGG",
+   "FIP": "GTGAGCCATGGGGAAGAAGGTGTGACCTCAGAACAGATGGT",
+   "BIP": "ACACCGCTTCAACTCTTGAAGCGCTGCAGAGAGGTAGTCGT",
+   "F1c": "GTGAGCCATGGGGAAGAAGGTG",
+   "F2": "TGACCTCAGAACAGATGGT",
+   "B1c": "ACACCGCTTCAACTCTTGAAGC",
+   "B2": "GCTGCAGAGAGGTAGTCGT",
+   "LF": "TGCTGGTGAAACTTATGTTAGC",
+   "LB": "CATGCTGCGCAACGATACC"
+  }
+ },
+ {
+  "titel": "Dissecting the dynamics of virus-derived DNA of dengue virus 2 (DENV-2) in Aedes mosquitoe",
+  "accessie": "AJ968413.1",
+  "bron": "AJ968413.1 Dengue virus 2 gene for polyprotein, genomic RNA",
+  "regios": {
+   "F3": [
+    0,
+    18
+   ],
+   "F2": [
+    29,
+    48
+   ],
+   "F1": [
+    74,
+    99
+   ],
+   "B1": [
+    121,
+    145
+   ],
+   "B2": [
+    184,
+    204
+   ],
+   "B3": [
+    211,
+    231
+   ],
+   "LF": [
+    48,
+    72
+   ],
+   "LB": [
+    146,
+    171
+   ]
+  },
+  "oligos": {
+   "F3": "CATAGGGGAGTCGTCACC",
+   "B3": "TTGGATACCCAGTACATCTC",
+   "FIP": "CAAAATTGGATGTTGTTGTTCAACCTAGAAGCAGGACGAACACT",
+   "BIP": "ATGCCCTCAGTCATAGAAAAAATGGAGTTTCGTGAGAGTGGATT",
+   "F1c": "CAAAATTGGATGTTGTTGTTCAACC",
+   "F2": "TAGAAGCAGGACGAACACT",
+   "B1c": "ATGCCCTCAGTCATAGAAAAAATG",
+   "B2": "GAGTTTCGTGAGAGTGGATT",
+   "LF": "TTTTCCACTAAGTTGAGGACTCTG",
+   "LB": "AAGCACTACAAAGGAAATATGGAGG"
+  }
+ },
+ {
+  "titel": "Development and comparative evaluation of LAMP, nested PCR and Real-time PCR assays for de",
+  "accessie": "GU785057.1",
+  "bron": "GU785057.1 Fusarium tricinctum isolate 160 Cyp51C gene, partial sequence",
+  "regios": {
+   "F3": [
+    0,
+    18
+   ],
+   "F2": [
+    20,
+    39
+   ],
+   "F1": [
+    75,
+    94
+   ],
+   "B1": [
+    98,
+    120
+   ],
+   "B2": [
+    141,
+    161
+   ],
+   "B3": [
+    174,
+    194
+   ]
+  },
+  "oligos": {
+   "F3": "TCAACCTTGCGCACAAGC",
+   "B3": "CGGCATGGGAGATTTGACTT",
+   "FIP": "TTCTCCCAGGTCAATGGCGCACCTGGTGCAAGAGCTGT",
+   "BIP": "CAAAAGTTGACGCTCAACGGGCGTGGATGGGACTGTGAAGAC",
+   "F1c": "TTCTCCCAGGTCAATGGCG",
+   "F2": "CACCTGGTGCAAGAGCTGT",
+   "B1c": "CAAAAGTTGACGCTCAACGGGC",
+   "B2": "GTGGATGGGACTGTGAAGAC",
+   "LF": null,
+   "LB": null
+  }
+ },
+ {
+  "titel": "Development of a capillary-modified naked-eye visual loop-mediated isothermal amplificatio",
+  "accessie": "MW473668.1",
+  "bron": "MW473668.1 Chikungunya virus strain 181/25, complete genome",
+  "regios": {
+   "F3": [
+    0,
+    19
+   ],
+   "F2": [
+    49,
+    67
+   ],
+   "F1": [
+    86,
+    105
+   ],
+   "B1": [
+    112,
+    130
+   ],
+   "B2": [
+    162,
+    179
+   ],
+   "B3": [
+    206,
+    223
+   ],
+   "LF": [
+    67,
+    85
+   ],
+   "LB": [
+    144,
+    162
+   ]
+  },
+  "oligos": {
+   "F3": "ATCCTTGCTACAGAAGTCA",
+   "B3": "AGCAGCAGGTTAGTGTT",
+   "FIP": "CATGGTGTTCGTGTTCCGTGGCTGAACCAGAGGATAG",
+   "BIP": "ACCTACTTCCCGTGGTCGTCTTCCATGTCCTTCCG",
+   "F1c": "CATGGTGTTCGTGTTCCGT",
+   "F2": "GGCTGAACCAGAGGATAG",
+   "B1c": "ACCTACTTCCCGTGGTCG",
+   "B2": "TCTTCCATGTCCTTCCG",
+   "LF": "GCGTTCTGCCGTTAACCA",
+   "LB": "AAGTGGGCAAAGGAGTGC"
+  }
+ },
+ {
+  "titel": "Simplified Loop-Mediated\nIsothermal Amplification-Based\nMethod for Point-of-Care Detection",
+  "accessie": "AF338658.1",
+  "bron": "AF338658.1 Streptococcus pneumoniae serotype 2 membrane permease PiaA (piaA), membrane pe",
+  "regios": {
+   "F3": [
+    0,
+    19
+   ],
+   "F2": [
+    23,
+    41
+   ],
+   "F1": [
+    83,
+    108
+   ],
+   "B1": [
+    125,
+    149
+   ],
+   "B2": [
+    178,
+    201
+   ],
+   "B3": [
+    212,
+    235
+   ]
+  },
+  "oligos": {
+   "F3": "AAATAGCAATCGGACTTGG",
+   "B3": "GCTGGTAAAATATTTTGAGAGAA",
+   "FIP": "AAGCTATTGGTCCTGTAATTGAAGTAATCCCGAGCTTTCAAGG",
+   "BIP": "GGTCCCATAGCCTTAAATATTGGCACAAAACTAGTAAAATTCCAACC",
+   "F1c": "AAGCTATTGGTCCTGTAATTGAAGT",
+   "F2": "AATCCCGAGCTTTCAAGG",
+   "B1c": "GGTCCCATAGCCTTAAATATTGGC",
+   "B2": "ACAAAACTAGTAAAATTCCAACC",
+   "LF": null,
+   "LB": null
+  }
+ },
+ {
+  "titel": "Loop-Mediated Isothermal Amplification for Detecting Four Major Foodborne Pathogens in Mea",
+  "accessie": "DQ507379.1",
+  "bron": "DQ507379.1 Staphylococcus aureus strain R26 thermostable nuclease (nuc) gene, partial cds",
+  "regios": {
+   "F3": [
+    0,
+    23
+   ],
+   "F2": [
+    28,
+    50
+   ],
+   "F1": [
+    88,
+    113
+   ],
+   "B1": [
+    127,
+    151
+   ],
+   "B2": [
+    184,
+    208
+   ],
+   "B3": [
+    227,
+    248
+   ]
+  },
+  "oligos": {
+   "F3": "AACAGTATATAGTGCAACTTCAA",
+   "B3": "CTTTGTCAAACTCGACTTCAA",
+   "FIP": "ATGTCATTGGTTGACCTTTGTACATAAATTACATAAAGAACCTGCGA",
+   "BIP": "GTTGATACACCTGAAACAAAGCATCATTTTTTTCGTAAATGCACTTGC",
+   "F1c": "ATGTCATTGGTTGACCTTTGTACAT",
+   "F2": "AAATTACATAAAGAACCTGCGA",
+   "B1c": "GTTGATACACCTGAAACAAAGCAT",
+   "B2": "CATTTTTTTCGTAAATGCACTTGC",
+   "LF": null,
+   "LB": null
+  }
+ },
+ {
+  "titel": "Development of primers for loop-mediated isothermal amplification for\nMycoplasma canadense",
+  "accessie": "AP014631",
+  "bron": "AP014631.1 Mycoplasma canadense DNA, complete genome, strain: HAZ360_1",
+  "regios": {
+   "F3": [
+    0,
+    20
+   ],
+   "F2": [
+    21,
+    42
+   ],
+   "F1": [
+    81,
+    103
+   ],
+   "B1": [
+    115,
+    134
+   ],
+   "B2": [
+    174,
+    194
+   ],
+   "B3": [
+    203,
+    221
+   ],
+   "LF": [
+    49,
+    74
+   ],
+   "LB": [
+    140,
+    161
+   ]
+  },
+  "oligos": {
+   "F3": "GTTCTTTTGAACCTAGCGGC",
+   "B3": "CGACCCGGCTAAACATCA",
+   "FIP": "TCATGCGTATCCGGCATTAGCCAATGGGTGAGTAACACGTACT",
+   "BIP": "TCAATGTGAAAGGAGCCCTTAGGCCATTACCCTACCAAC",
+   "F1c": "TCATGCGTATCCGGCATTAGCC",
+   "F2": "AATGGGTGAGTAACACGTACT",
+   "B1c": "TCAATGTGAAAGGAGCCCT",
+   "B2": "TAGGCCATTACCCTACCAAC",
+   "LF": "CCATTGGGTATTCCAATCTAAAGGG",
+   "LB": "TCCACTAAAGGATGAGGGTGC"
+  }
+ },
+ {
+  "titel": "Development of visual dye-based loop-mediated isothermal amplification assays for Mycobact",
+  "accessie": "JX289835.1",
+  "bron": "JX289835.1 Mycobacterium avium subsp. paratuberculosis strain ADRIF-01 insertion sequence",
+  "regios": {
+   "F3": [
+    0,
+    18
+   ],
+   "F2": [
+    19,
+    36
+   ],
+   "F1": [
+    60,
+    82
+   ],
+   "B1": [
+    102,
+    123
+   ],
+   "B2": [
+    163,
+    183
+   ],
+   "B3": [
+    194,
+    210
+   ],
+   "LF": [
+    39,
+    59
+   ],
+   "LB": [
+    124,
+    143
+   ]
+  },
+  "oligos": {
+   "F3": "AGACCACCCGATGGTTGA",
+   "B3": "TGCACGGCACCTCCAC",
+   "FIP": "CGGCCTCTATCCGAACAGCACTCCCGAGCCCTTGCAGTA",
+   "BIP": "CGGTGTCCAGATCGGCGCAAAACGATTTGGTCAAAGCCCTC",
+   "F1c": "CGGCCTCTATCCGAACAGCACT",
+   "F2": "CCCGAGCCCTTGCAGTA",
+   "B1c": "CGGTGTCCAGATCGGCGCAAA",
+   "B2": "ACGATTTGGTCAAAGCCCTC",
+   "LF": "CCTATGTGTTCCTCGACGCC",
+   "LB": "CCGGGAGACCTCGCTTTTG"
+  }
+ },
+ {
+  "titel": "Development of a loop-mediated isothermal amplification assay for the rapid detection of A",
+  "accessie": "ON408067.1",
+  "bron": "ON408067.1 Alongshan virus strain NE-TH4 segment 1, complete sequence",
+  "regios": {
+   "F3": [
+    0,
+    20
+   ],
+   "F2": [
+    33,
+    51
+   ],
+   "F1": [
+    73,
+    95
+   ],
+   "B1": [
+    101,
+    122
+   ],
+   "B2": [
+    163,
+    183
+   ],
+   "B3": [
+    196,
+    214
+   ]
+  },
+  "oligos": {
+   "F3": "TGAACATGACCAGATCCGTG",
+   "B3": "GGTGTCGTTGAGGTCAGC",
+   "FIP": "TACAGCCACTCTGTACCCCACCTGGACAGAGCACCACTCG",
+   "BIP": "GGCTCCGAAGGAACAAGGAAGACACATGACTCCGCTCAAGC",
+   "F1c": "TACAGCCACTCTGTACCCCACC",
+   "F2": "TGGACAGAGCACCACTCG",
+   "B1c": "GGCTCCGAAGGAACAAGGAAG",
+   "B2": "ACACATGACTCCGCTCAAGC",
+   "LF": null,
+   "LB": null
+  }
+ },
+ {
+  "titel": "Specific Detection of RHDV GI.1 and GI.2 by RT-LAMP-CRISPR/Cas12a Platform",
+  "accessie": "FJ794180",
+  "bron": "FJ794180.1 Rabbit hemorrhagic disease virus isolate WF/China/2007 capsid protein (pol) ge",
+  "regios": {
+   "F3": [
+    0,
+    18
+   ],
+   "F2": [
+    32,
+    53
+   ],
+   "F1": [
+    74,
+    95
+   ],
+   "B1": [
+    106,
+    127
+   ],
+   "B2": [
+    158,
+    177
+   ],
+   "B3": [
+    178,
+    198
+   ],
+   "LB": [
+    128,
+    153
+   ]
+  },
+  "oligos": {
+   "F3": "AACGGCAGCACATATGGC",
+   "B3": "GCTGTTAAAGGGCACGAATG",
+   "FIP": "ACGTTGGTGGAGTTGTTCCCAGTTTGCCGACATTGACCATCG",
+   "BIP": "GGTACGCTAATGCTGGGTCTGCATGTCAGGGAAGCCGTCT",
+   "F1c": "ACGTTGGTGGAGTTGTTCCCA",
+   "F2": "GTTTGCCGACATTGACCATCG",
+   "B1c": "GGTACGCTAATGCTGGGTCTG",
+   "B2": "CATGTCAGGGAAGCCGTCT",
+   "LF": "TGACATGTCAGGGAAACCATCTGG",
+   "LB": "GATTGACAACCCTATCTCCCAGGTT"
+  }
+ },
+ {
+  "titel": "Development and application of a dual LAMP-LFD assay for the simultaneous detection of Str",
+  "accessie": "AM946016.1",
+  "bron": "AM946016.1 Streptococcus suis P1/7 complete genome",
+  "regios": {
+   "F3": [
+    0,
+    20
+   ],
+   "F2": [
+    39,
+    59
+   ],
+   "F1": [
+    93,
+    115
+   ],
+   "B1": [
+    147,
+    169
+   ],
+   "B2": [
+    190,
+    210
+   ],
+   "B3": [
+    213,
+    231
+   ]
+  },
+  "oligos": {
+   "F3": "GGCAATCATGCTATCCGCAA",
+   "B3": "CTCGCAAAAGCTGCCAAC",
+   "FIP": "GGCCAACATCTTCAACACAGCCGTTAGCACCTGCAAGGTAGT",
+   "BIP": "ACGAGTCCATGACAAGCGAAGGGGTGGTGTAGCTGTATCTGC",
+   "F1c": "GGCCAACATCTTCAACACAGCC",
+   "F2": "GTTAGCACCTGCAAGGTAGT",
+   "B1c": "ACGAGTCCATGACAAGCGAAGG",
+   "B2": "GGTGGTGTAGCTGTATCTGC",
+   "LF": null,
+   "LB": null
+  }
+ },
+ {
+  "titel": "Development of a Novel Nested\u2013RT\u2013LAMP Assay for the Rapid and Accurate Coronavirus Disease",
+  "accessie": "NC_045512",
+  "bron": "NC_045512.2 Severe acute respiratory syndrome coronavirus 2 isolate Wuhan-Hu-1, complete ",
+  "regios": {
+   "F3": [
+    0,
+    20
+   ],
+   "F2": [
+    20,
+    39
+   ],
+   "F1": [
+    66,
+    85
+   ],
+   "B1": [
+    113,
+    134
+   ],
+   "B2": [
+    170,
+    190
+   ],
+   "B3": [
+    198,
+    216
+   ]
+  },
+  "oligos": {
+   "F3": "CCAGAATGGAGAACGCAGTG",
+   "B3": "CCGTCACCACCACGAATT",
+   "FIP": "AGCGGTGAACCAAGACGCAGGGCGCGATCAAAACAACG",
+   "BIP": "AATTCCCTCGAGGACAAGGCGAGCTCTTCGGTAGTAGCCAA",
+   "F1c": "AGCGGTGAACCAAGACGCA",
+   "F2": "GGGCGCGATCAAAACAACG",
+   "B1c": "AATTCCCTCGAGGACAAGGCG",
+   "B2": "AGCTCTTCGGTAGTAGCCAA",
+   "LF": null,
+   "LB": null
+  }
+ },
+ {
+  "titel": "A Novel Rapid Detection Method for Mycobacterium\u00a0tuberculosis Based on Scattering-Light Tu",
+  "accessie": "AB716955.1",
+  "bron": "AB716955.1 Mycobacterium sp. 012931 Ag85B gene for antigen 85B, complete cds",
+  "regios": {
+   "F3": [
+    0,
+    20
+   ],
+   "F2": [
+    20,
+    39
+   ],
+   "F1": [
+    60,
+    79
+   ],
+   "B1": [
+    88,
+    108
+   ],
+   "B2": [
+    150,
+    166
+   ],
+   "B3": [
+    186,
+    203
+   ],
+   "LF": [
+    42,
+    59
+   ],
+   "LB": [
+    128,
+    146
+   ]
+  },
+  "oligos": {
+   "F3": "CTACAAGTGGGAGACGTTCC",
+   "B3": "ACGGTCCCATCCCTTGG",
+   "FIP": "GCTACCGGTGGGCTTGACGTAACCAGCGAACTCCCCGA",
+   "BIP": "GGCATCTCGATGTCCGGCTCCAGCGAACCGGCGTAC",
+   "F1c": "GCTACCGGTGGGCTTGACG",
+   "F2": "TAACCAGCGAACTCCCCGA",
+   "B1c": "GGCATCTCGATGTCCGGCTC",
+   "B2": "CAGCGAACCGGCGTAC",
+   "LF": "TGCGATTGGCCGACAGC",
+   "LB": "TGTACCACCCCCAGCAGT"
+  }
+ },
+ {
+  "titel": "Development of Visual Loop-Mediated Isothermal Amplification Assays for Foodborne Hepatiti",
+  "accessie": "AY334041.1",
+  "bron": "AY334041.1 Hepatitis A virus isolate Alb18 VP1 gene, partial cds",
+  "regios": {
+   "F3": [
+    0,
+    18
+   ],
+   "F2": [
+    18,
+    41
+   ],
+   "F1": [
+    64,
+    85
+   ],
+   "B1": [
+    85,
+    108
+   ],
+   "B2": [
+    145,
+    168
+   ],
+   "B3": [
+    173,
+    193
+   ],
+   "LF": [
+    49,
+    68
+   ],
+   "LB": [
+    112,
+    134
+   ]
+  },
+  "oligos": {
+   "F3": "GAGACGATTCAGGGGGTT",
+   "B3": "TCAGGCACTTTCTTTGCTAA",
+   "FIP": "TCCCTCATGGTTGTTATGCCGTTTCAACAACAGTTTCTACAGAG",
+   "BIP": "CCTAAAAGGGAAAGCCAATAGGGGATCCTCAATTGTTGTAATAGCT",
+   "F1c": "TCCCTCATGGTTGTTATGCCG",
+   "F2": "TTTCAACAACAGTTTCTACAGAG",
+   "B1c": "CCTAAAAGGGAAAGCCAATAGGG",
+   "B2": "GATCCTCAATTGTTGTAATAGCT",
+   "LF": "GCCGATCTGAGGATCAGGA",
+   "LB": "GATGGATGTTTCAGGAGTGCAG"
+  }
+ },
+ {
+  "titel": "RUNCOV: a one-pot triplex real-time RT-LAMP as a point-of-care diagnostic tool for detecti",
+  "accessie": "NC_045512.2",
+  "bron": "NC_045512.2 Severe acute respiratory syndrome coronavirus 2 isolate Wuhan-Hu-1, complete ",
+  "regios": {
+   "F3": [
+    0,
+    21
+   ],
+   "F2": [
+    21,
+    43
+   ],
+   "F1": [
+    110,
+    129
+   ],
+   "B1": [
+    129,
+    151
+   ],
+   "B2": [
+    199,
+    217
+   ],
+   "B3": [
+    268,
+    289
+   ],
+   "LF": [
+    45,
+    67
+   ],
+   "LB": [
+    177,
+    199
+   ]
+  },
+  "oligos": {
+   "F3": "TCCAGATGAGGATGAAGAAGA",
+   "B3": "AGTCTGAACAACTGGTGTAAG",
+   "FIP": "AGAGCAGCAGAAGTGGCACAGGTGATTGTGAAGAAGAAGAG",
+   "BIP": "TCAACCTGAAGAAGAGCAAGAACTGATTGTCCTCACTGCC",
+   "F1c": "AGAGCAGCAGAAGTGGCAC",
+   "F2": "AGGTGATTGTGAAGAAGAAGAG",
+   "B1c": "TCAACCTGAAGAAGAGCAAGAA",
+   "B2": "CTGATTGTCCTCACTGCC",
+   "LF": "CTCATATTGAGTTGATGGCTCA",
+   "LB": "ACAAACTGTTGGTCAACAAGAC"
+  }
+ },
+ {
+  "titel": "A novel ready-to-use loop-mediated isothermal amplification (LAMP) method for detection of",
+  "accessie": "CP000011.2",
+  "bron": "CP000011.2 Burkholderia mallei ATCC 23344 chromosome 2, complete sequence",
+  "regios": {
+   "F3": [
+    0,
+    18
+   ],
+   "F2": [
+    30,
+    48
+   ],
+   "F1": [
+    70,
+    91
+   ],
+   "B1": [
+    99,
+    119
+   ],
+   "B2": [
+    158,
+    178
+   ],
+   "B3": [
+    190,
+    209
+   ],
+   "LF": [
+    50,
+    70
+   ],
+   "LB": [
+    133,
+    158
+   ]
+  },
+  "oligos": {
+   "F3": "GAGAGCACCTGCTTTGCA",
+   "B3": "GCCGATACAGTTTCCTGCA",
+   "FIP": "CCGTAAGCGCTAAAGCGCCAATCGGTTCGATCCCGTCTG",
+   "BIP": "CTCCCGAAGGGAGCCCCAATGCTCAATCGCCAATGGGTAA",
+   "F1c": "CCGTAAGCGCTAAAGCGCCAA",
+   "F2": "TCGGTTCGATCCCGTCTG",
+   "B1c": "CTCCCGAAGGGAGCCCCAAT",
+   "B2": "GCTCAATCGCCAATGGGTAA",
+   "LF": "CGATCATCGCAATTGGTGGA",
+   "LB": "TGGGTTCGAGAGAACGAATCGAATC"
+  }
+ },
+ {
+  "titel": "Field-Applicable Loop-Mediated Isothermal Amplification for the Detection of Seven Common ",
+  "accessie": "HE574705.1",
+  "bron": "HE574705.1 Human papillomavirus type 11 complete genome, isolate JO-RRP_5",
+  "regios": {
+   "F3": [
+    0,
+    18
+   ],
+   "F2": [
+    31,
+    50
+   ],
+   "F1": [
+    79,
+    98
+   ],
+   "B1": [
+    103,
+    123
+   ],
+   "B2": [
+    157,
+    175
+   ],
+   "B3": [
+    180,
+    198
+   ],
+   "LF": [
+    56,
+    75
+   ],
+   "LB": [
+    125,
+    144
+   ]
+  },
+  "oligos": {
+   "F3": "GTAAAGATGCCTCCACGT",
+   "B3": "CTAAGCAACAGGCACACG",
+   "FIP": "CCTGCAAAACACGCACTGAAGACCAGTTGTGCAAGACG",
+   "BIP": "ACTGACCACCGCAGAGATATAAGGGAAAGTTGTCTCGC",
+   "F1c": "CCTGCAAAACACGCACTGA",
+   "F2": "AGACCAGTTGTGCAAGACG",
+   "B1c": "ACTGACCACCGCAGAGATAT",
+   "B2": "AAGGGAAAGTTGTCTCGC",
+   "LF": "GACACAGGTAGCACCGAA",
+   "LB": "ATTGTACGTGGAAGGGTCG"
+  }
+ },
+ {
+  "titel": "Development of a visual detection method of porcine deltacoronavirus using loop-mediated i",
+  "accessie": "MN942260.1",
+  "bron": "MN942260.1 Porcine deltacoronavirus isolate PDcov HeN/swine/2015, complete genome",
+  "regios": {
+   "F3": [
+    0,
+    18
+   ],
+   "F2": [
+    33,
+    51
+   ],
+   "F1": [
+    80,
+    102
+   ],
+   "B1": [
+    105,
+    125
+   ],
+   "B2": [
+    155,
+    175
+   ],
+   "B3": [
+    190,
+    210
+   ]
+  },
+  "oligos": {
+   "F3": "ACCACCACCTCTGCAACT",
+   "B3": "GCCTCACACACCAGATTACG",
+   "FIP": "GCCTTGGTGGCGTAGAGGTTATAGCTGCTGAAGAGGGTCA",
+   "BIP": "GCCTGGCGTGCAGGTTCTTAGGGTTGAGCTCCAAAGACAT",
+   "F1c": "GCCTTGGTGGCGTAGAGGTTAT",
+   "F2": "AGCTGCTGAAGAGGGTCA",
+   "B1c": "GCCTGGCGTGCAGGTTCTTA",
+   "B2": "GGGTTGAGCTCCAAAGACAT",
+   "LF": null,
+   "LB": null
+  }
+ },
+ {
+  "titel": "New Detection Methods for Cryphonectria Hypovirus 1 (CHV1) through SYBR Green-Based Real-T",
+  "accessie": "OQ281817",
+  "bron": "OQ281817.1 Cryphonectria hypovirus 1 isolate YL10 ORFA gene, partial cds",
+  "regios": {
+   "F3": [
+    0,
+    18
+   ],
+   "F2": [
+    26,
+    46
+   ],
+   "F1": [
+    72,
+    91
+   ],
+   "B1": [
+    101,
+    122
+   ],
+   "B2": [
+    143,
+    162
+   ],
+   "B3": [
+    170,
+    188
+   ]
+  },
+  "oligos": {
+   "F3": "GCGCGATACGAGGTGAAC",
+   "B3": "TTGGTCAAGCCAGCAAGG",
+   "FIP": "GTTTCTTGGCCATGTGCGACCGTCGTCACAAGGCCGAAC",
+   "BIP": "AAGGACTCGTTCTTCCGACGCCAGCAAGTGACGATCACGC",
+   "F1c": "GTTTCTTGGCCATGTGCGA",
+   "F2": "CCGTCGTCACAAGGCCGAAC",
+   "B1c": "AAGGACTCGTTCTTCCGACGC",
+   "B2": "CAGCAAGTGACGATCACGC",
+   "LF": null,
+   "LB": null
+  }
+ },
+ {
+  "titel": "A rapid, ultrasensitive, and highly specific method for detecting fowl adenovirus serotype",
+  "accessie": "KU587519.1",
+  "bron": "KU587519.1 Fowl aviadenovirus C isolate HB1510, complete genome",
+  "regios": {
+   "F3": [
+    0,
+    19
+   ],
+   "F2": [
+    19,
+    37
+   ],
+   "F1": [
+    60,
+    82
+   ],
+   "B1": [
+    101,
+    122
+   ],
+   "B2": [
+    162,
+    182
+   ],
+   "B3": [
+    186,
+    205
+   ],
+   "LF": [
+    37,
+    56
+   ],
+   "LB": [
+    118,
+    141
+   ]
+  },
+  "oligos": {
+   "F3": "GTCCTTCAAGCCCTACTGC",
+   "B3": "CTGGTTGGGATTGGGGAAG",
+   "FIP": "TGCCGTCTCCGACCAGTTGTTAGGCACGGCTTACAACCCG",
+   "BIP": "CCTCCGGTCAGCTGTCCAACGCGGAAATCTTCGTCACCTGC",
+   "F1c": "TGCCGTCTCCGACCAGTTGTTA",
+   "F2": "GGCACGGCTTACAACCCG",
+   "B1c": "CCTCCGGTCAGCTGTCCAACG",
+   "B2": "CGGAAATCTTCGTCACCTGC",
+   "LF": "TGGACTCCTTGGGAGCCAG",
+   "LB": "AACGTCTATACCAACACGAGCAC"
+  }
+ },
+ {
+  "titel": "An accurate and convenient method for Mycoplasma pneumoniae via one-step LAMP-CRISPR/Cas12",
+  "accessie": "CP039761.1",
+  "bron": "CP039761.1 Mycoplasmoides pneumoniae strain 16-734 chromosome, complete genome",
+  "regios": {
+   "F3": [
+    0,
+    21
+   ],
+   "F2": [
+    21,
+    41
+   ],
+   "F1": [
+    61,
+    84
+   ],
+   "B1": [
+    88,
+    108
+   ],
+   "B2": [
+    147,
+    168
+   ],
+   "B3": [
+    169,
+    187
+   ],
+   "LF": [
+    31,
+    50
+   ],
+   "LB": [
+    113,
+    138
+   ]
+  },
+  "oligos": {
+   "F3": "CCATCATTATAACGCAGAAGA",
+   "B3": "GCAGCGGTATACTGGTTA",
+   "FIP": "GGTCAACAGCATACCTTGCTTTGCTAATGATCTGCACGCTACT",
+   "BIP": "TTCCGCTGAAGCCAAAGCTAAGTTAGTTTTGGACAAAGTGT",
+   "F1c": "GGTCAACAGCATACCTTGCTTTG",
+   "F2": "CTAATGATCTGCACGCTACT",
+   "B1c": "TTCCGCTGAAGCCAAAGCTA",
+   "B2": "AGTTAGTTTTGGACAAAGTGT",
+   "LF": "GCAGGGTACAGTAGCGTGC",
+   "LB": "ATGTTAGAGATGGGGATTCATGTGC"
+  }
+ },
+ {
+  "titel": "A Colorimetric\nRT-LAMP Assay for Rapid Detection of Soybean mosaic Virus SC15",
+  "accessie": "MH919386.1",
+  "bron": "MH919386.1 Soybean mosaic virus isolate pCB301-SC15, complete genome",
+  "regios": {
+   "F3": [
+    0,
+    18
+   ],
+   "F2": [
+    35,
+    53
+   ],
+   "F1": [
+    77,
+    98
+   ],
+   "B1": [
+    100,
+    124
+   ],
+   "B2": [
+    169,
+    184
+   ],
+   "B3": [
+    192,
+    207
+   ],
+   "LB": [
+    137,
+    156
+   ]
+  },
+  "oligos": {
+   "F3": "AGGGAGTTAGCCCGTTAT",
+   "B3": "AAGAGAATGCATGTT",
+   "FIP": "AGAGCTGCAGCCTTCATTTGTGGTCACCTCCAAAACACC",
+   "BIP": "CGGGAGTTAACAACAAGCTGTTTGCATCTCTTGCAGTGT",
+   "F1c": "AGAGCTGCAGCCTTCATTTGT",
+   "F2": "GGTCACCTCCAAAACACC",
+   "B1c": "CGGGAGTTAACAACAAGCTGTTTG",
+   "B2": "CATCTCTTGCAGTGT",
+   "LF": null,
+   "LB": "CATCTCGACCAACTCCGAA"
+  }
+ },
+ {
+  "titel": "A Loop-Mediated Isothermal Amplification Assay for the Rapid Detection of Didymella segeti",
+  "accessie": "OR987684",
+  "bron": "OR987684.1 Didymella segeticola hypothetical protein mRNA, partial cds",
+  "regios": {
+   "F3": [
+    0,
+    19
+   ],
+   "F2": [
+    25,
+    44
+   ],
+   "F1": [
+    66,
+    86
+   ],
+   "B1": [
+    93,
+    113
+   ],
+   "B2": [
+    134,
+    154
+   ],
+   "B3": [
+    154,
+    173
+   ]
+  },
+  "oligos": {
+   "F3": "CTTGGTCGAGCATAGAGCG",
+   "B3": "CCTAGTCAGCACGGAACAG",
+   "FIP": "CAGGTGGACGTGGCGTGTTGCACGACCGTTTTGCACAAC",
+   "BIP": "AGCGATGCATGCACGAGCATAGGAAGAGAGATGACAGGGT",
+   "F1c": "CAGGTGGACGTGGCGTGTTG",
+   "F2": "CACGACCGTTTTGCACAAC",
+   "B1c": "AGCGATGCATGCACGAGCAT",
+   "B2": "AGGAAGAGAGATGACAGGGT",
+   "LF": null,
+   "LB": null
+  }
+ },
+ {
+  "titel": "Rapid Discriminative Identification of the Two Predominant Echinococcus Species from Canin",
+  "accessie": "AF492849.1",
+  "bron": "AF492849.1 Echinococcus multilocularis clone EmTriple83 microsatellite sequence",
+  "regios": {
+   "F3": [
+    0,
+    20
+   ],
+   "F2": [
+    20,
+    38
+   ],
+   "F1": [
+    62,
+    79
+   ],
+   "B1": [
+    89,
+    108
+   ],
+   "B2": [
+    139,
+    159
+   ],
+   "B3": [
+    159,
+    178
+   ],
+   "LF": [
+    40,
+    57
+   ],
+   "LB": [
+    111,
+    131
+   ]
+  },
+  "oligos": {
+   "F3": "AACCACCAACCTTTCGGTTA",
+   "B3": "GGAATGGGAAGGTGATGGC",
+   "FIP": "GCAGTGTAGCGCGTGGCACAGCCGAACGCGCTAAC",
+   "BIP": "GCAAGCCGCCGCCTCTTCTGATGGTGAGGTAGTGTTGCA",
+   "F1c": "GCAGTGTAGCGCGTGGC",
+   "F2": "ACAGCCGAACGCGCTAAC",
+   "B1c": "GCAAGCCGCCGCCTCTTCT",
+   "B2": "GATGGTGAGGTAGTGTTGCA",
+   "LF": "CCACTGGTAAGTTAAATGCTTTTCC",
+   "LB": "TTCTCACTCATCTCACTGAATGTG"
+  }
+ },
+ {
+  "titel": "Rapid detection of Mycobacterium tuberculosis based on cyp141 via real-time fluorescence l",
+  "accessie": "AL123456",
+  "bron": "AL123456.3 Mycobacterium tuberculosis H37Rv complete genome",
+  "regios": {
+   "F3": [
+    0,
+    18
+   ],
+   "F2": [
+    24,
+    42
+   ],
+   "F1": [
+    69,
+    90
+   ],
+   "B1": [
+    98,
+    119
+   ],
+   "B2": [
+    154,
+    174
+   ],
+   "B3": [
+    186,
+    204
+   ],
+   "LF": [
+    50,
+    67
+   ],
+   "LB": [
+    136,
+    153
+   ]
+  },
+  "oligos": {
+   "F3": "CTTAGCACGATCGCCCAG",
+   "B3": "TTCTTCAACCGCACGAGC",
+   "FIP": "TCCTCCGATCACGACGGTGAGCGGCAACAGTCCACCATG",
+   "BIP": "ACCGATCGCCGTGATCACAAAGTCTTCAACGAGCCGTTCAT",
+   "F1c": "TCCTCCGATCACGACGGTGAG",
+   "F2": "CGGCAACAGTCCACCATG",
+   "B1c": "ACCGATCGCCGTGATCACAAA",
+   "B2": "GTCTTCAACGAGCCGTTCAT",
+   "LF": "GCATGCCGACAACCTGC",
+   "LB": "TGCACCACCGCGATCAA"
+  }
+ },
+ {
+  "titel": "A Novel Multiplex LAMP Assay for the Detection of Respiratory Human Adenoviruses",
+  "accessie": "NC_001405.1",
+  "bron": "NC_001405.1 Human adenovirus C, complete genome",
+  "regios": {
+   "F3": [
+    0,
+    20
+   ],
+   "F2": [
+    23,
+    43
+   ],
+   "F1": [
+    70,
+    91
+   ],
+   "B1": [
+    95,
+    116
+   ],
+   "B2": [
+    139,
+    158
+   ],
+   "B3": [
+    170,
+    190
+   ],
+   "LF": [
+    50,
+    69
+   ],
+   "LB": [
+    116,
+    138
+   ]
+  },
+  "oligos": {
+   "F3": "GGGGTGTTTGACATGACCAT",
+   "B3": "CATCGCTAGAGCCAAACTCA",
+   "FIP": "GTTTACCGCCACACTCGCAGGGATCTGGAAGGTGCTGAGGT",
+   "BIP": "TAGGAACCAGCCTGTGATGCTGCCAGCACCAAGTGATCGG",
+   "F1c": "GTTTACCGCCACACTCGCAGG",
+   "F2": "GATCTGGAAGGTGCTGAGGT",
+   "B1c": "TAGGAACCAGCCTGTGATGCT",
+   "B2": "GCCAGCACCAAGTGATCGG",
+   "LF": "GCGATAGATGCCATCTGC",
+   "LB": "GCTTCCAACAAAGCCTCC"
+  }
+ }
+]

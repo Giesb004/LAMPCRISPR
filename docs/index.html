@@ -598,45 +598,45 @@ footer.foot li { margin-bottom: 3px; }
           <div class="subhead">Tm-vensters (&deg;C)</div>
           <div class="hintline" style="margin:-3px 0 8px">Deze schuiven mee met de LAMP-temperatuur. Pas je ze hier met de hand aan, dan blijft die aanpassing staan tot je de temperatuur wijzigt.</div>
           <div class="row three">
-            <div><label for="tmouter">F3 / B3</label><input type="text" id="tmouter" value="58-63"></div>
-            <div><label for="tmmid">F2 / B2</label><input type="text" id="tmmid" value="58-63"></div>
-            <div><label for="tminner">F1c / B1c</label><input type="text" id="tminner" value="63-67"></div>
+            <div><label for="tmouter">F3 / B3</label><input type="text" id="tmouter"></div>
+            <div><label for="tmmid">F2 / B2</label><input type="text" id="tmmid"></div>
+            <div><label for="tminner">F1c / B1c</label><input type="text" id="tminner"></div>
           </div>
           <div class="row two">
-            <div><label for="tmloop">LF / LB (ideaal)</label><input type="text" id="tmloop" value="58-68"></div>
-            <div><label for="gc">Primer GC%</label><input type="text" id="gc" value="40-65"></div>
+            <div><label for="tmloop">LF / LB (ideaal)</label><input type="text" id="tmloop"></div>
+            <div><label for="gc">Primer GC%</label><input type="text" id="gc"></div>
           </div>
 
           <div class="subhead">Lengtes (nt)</div>
           <div class="row three">
-            <div><label for="lenouter">F3 / B3</label><input type="text" id="lenouter" value="17-22"></div>
-            <div><label for="lenmid">F2 / B2</label><input type="text" id="lenmid" value="18-22"></div>
-            <div><label for="leninner">F1c / B1c</label><input type="text" id="leninner" value="18-22"></div>
+            <div><label for="lenouter">F3 / B3</label><input type="text" id="lenouter"></div>
+            <div><label for="lenmid">F2 / B2</label><input type="text" id="lenmid"></div>
+            <div><label for="leninner">F1c / B1c</label><input type="text" id="leninner"></div>
           </div>
           <div class="row two">
-            <div><label for="lenloop">LF / LB</label><input type="text" id="lenloop" value="16-24"></div>
-            <div><label for="dgend">3'-eind &Delta;G max</label><input type="number" id="dgend" value="-3.5" step="0.5"></div>
+            <div><label for="lenloop">LF / LB</label><input type="text" id="lenloop"></div>
+            <div><label for="dgend">3'-eind &Delta;G max</label><input type="number" id="dgend" step="0.5"></div>
           </div>
 
           <div class="subhead">Afstanden (nt)</div>
           <div class="row two">
-            <div><label for="f2f1">F2 &rarr; F1c</label><input type="text" id="f2f1" value="40-68"></div>
-            <div><label for="gapf3">gat F3 &rarr; F2</label><input type="text" id="gapf3" value="0-25"></div>
+            <div><label for="f2f1">F2 &rarr; F1c</label><input type="text" id="f2f1"></div>
+            <div><label for="gapf3">gat F3 &rarr; F2</label><input type="text" id="gapf3"></div>
           </div>
           <div class="row three">
-            <div><label for="amp">F2 &rarr; B2</label><input type="text" id="amp" value="120-200"></div>
-            <div><label for="core">core F1c&ndash;B1c</label><input type="text" id="core" value="0-100"></div>
-            <div><label for="maxf3b3">F3 &rarr; B3 max</label><input type="number" id="maxf3b3" value="300"></div>
+            <div><label for="amp">F2 &rarr; B2</label><input type="text" id="amp"></div>
+            <div><label for="core">core F1c&ndash;B1c</label><input type="text" id="core"></div>
+            <div><label for="maxf3b3">F3 &rarr; B3 max</label><input type="number" id="maxf3b3"></div>
           </div>
 
           <div class="subhead">Condities voor de Tm-berekening</div>
           <div class="row three">
-            <div><label for="na">Na&#8314; (mM)</label><input type="number" id="na" value="50" step="5"></div>
-            <div><label for="mg">Mg&sup2;&#8314; (mM)</label><input type="number" id="mg" value="0" step="1"></div>
-            <div><label for="dntp">dNTP (mM)</label><input type="number" id="dntp" value="0" step="0.2"></div>
+            <div><label for="na">Na&#8314; (mM)</label><input type="number" id="na" step="5"></div>
+            <div><label for="mg">Mg&sup2;&#8314; (mM)</label><input type="number" id="mg" step="1"></div>
+            <div><label for="dntp">dNTP (mM)</label><input type="number" id="dntp" step="0.2"></div>
           </div>
           <div class="row two">
-            <div><label for="dnac">Oligo (nM)</label><input type="number" id="dnac" value="250" step="50"></div>
+            <div><label for="dnac">Oligo (nM)</label><input type="number" id="dnac" step="50"></div>
             <div>
               <label for="relax">Eisen verruimen als niets past</label>
               <select id="relax">
@@ -1618,15 +1618,7 @@ footer.foot li { margin-bottom: 3px; }
     put('crgc', c.gc[0] + '-' + c.gc[1]);
     applyEnzyme();
     put('top', 3); put('wantloops', String(d.want_loops));
-    put('tmouter', d.tm_outer.join('-')); put('tmmid', d.tm_mid.join('-'));
-    put('tminner', d.tm_inner.join('-')); put('tmloop', d.tm_loop.join('-'));
-    put('gc', d.gc.join('-'));
-    put('lenouter', d.len_f3.join('-')); put('lenmid', d.len_f2.join('-'));
-    put('leninner', d.len_f1.join('-')); put('lenloop', d.len_loop.join('-'));
-    put('dgend', d.dg_end_max); put('f2f1', d.f2_to_f1.join('-'));
-    put('gapf3', d.gap_f3_f2.join('-')); put('amp', d.amplicon.join('-'));
-    put('core', d.core.join('-')); put('maxf3b3', d.max_f3_b3);
-    put('na', d.na_mM); put('mg', d.mg_mM); put('dntp', d.dntp_mM); put('dnac', d.dnac_nM);
+    fillDefaults();
     put('relax', '1'); put('from', ''); put('to', ''); put('reactemp', 65);
     document.querySelector('input[name="place"][value="core"]').checked = true;
     applyTemp();
@@ -1660,6 +1652,30 @@ footer.foot li { margin-bottom: 3px; }
     sel.appendChild(o);
     sel.value = DEFAULT_ENZYME;
     applyEnzyme();
+  }
+
+  /* Vul alle criteriavelden uit de engine, zodat de pagina nooit andere
+   * grenzen toont dan er gerekend wordt. Stond dit vast in de HTML, dan liep
+   * het stil achter zodra de criteria werden herijkt. */
+  function fillDefaults() {
+    var d = E.lampDefaults();
+    var paar = function (id, v) { $(id).value = v[0] + '-' + v[1]; };
+    paar('gc', d.gc);
+    paar('lenouter', d.len_f3);
+    paar('lenmid', d.len_f2);
+    paar('leninner', d.len_f1);
+    paar('lenloop', d.len_loop);
+    paar('f2f1', d.f2_to_f1);
+    paar('gapf3', d.gap_f3_f2);
+    paar('amp', d.amplicon);
+    paar('core', d.core);
+    $('dgend').value = d.dg_end_max;
+    $('maxf3b3').value = d.max_f3_b3;
+    $('na').value = d.na_mM;
+    $('mg').value = d.mg_mM;
+    $('dntp').value = d.dntp_mM;
+    $('dnac').value = d.dnac_nM;
+    $('wantloops').value = String(d.want_loops);
   }
 
   /* Zet PAM, spacerlengte en scaffold op de waarden van het gekozen enzym. */
@@ -1740,6 +1756,7 @@ footer.foot li { margin-bottom: 3px; }
   // ---------------- start ----------------
   $('ver').textContent = 'engine ' + E.version;
   fillEnzymes();
+  fillDefaults();
   applyTemp();
   loadForm();
   if (!$('enzyme').value) {            // opgeslagen keuze bestaat niet meer

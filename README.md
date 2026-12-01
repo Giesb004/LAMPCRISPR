@@ -38,12 +38,13 @@ Oligo's die eruit komen:
 
 Standaardwaarden, grotendeels de Primer Explorer / Eiken-conventies:
 
-- Tm F1c/B1c 63–67 °C, F2/B2 en F3/B3 58–63 °C, LF/LB 58–68 °C
-  (deze horen bij een LAMP van 65 °C; zie Reactietemperatuur hieronder)
-- GC 40–65 %, geen homopolymeer langer dan 4 nt
+- Tm F1c/B1c 54–64 °C, F2/B2 en F3/B3 50–60 °C, LF/LB 53–62 °C — geijkt op
+  41 gepubliceerde sets bij 50 mM Na⁺ zonder Mg²⁺ (zie `validation/`); ze
+  horen bij een LAMP van 65 °C, zie Reactietemperatuur hieronder
+- GC 30–70 %, geen homopolymeer langer dan 4 nt
 - 3'-eind dG37 (laatste 5 nt) ≤ −3,5 kcal/mol
-- F2 5' → F1c 5' (= `F1.end − F2.start`): 40–68 nt, opgerekt tot 76 nt
-  zodra je beide loop-primers wilt (zie hieronder)
+- F2 5' → F1c 5' (= `F1.end − F2.start`): 55–90 nt (gepubliceerd p5–p95:
+  59–85, niet de vaak geciteerde 40–60)
 - gat F3 → F2: 0–60 nt
 - F2 → B2 (amplicon): 120–200 nt; F3 → B3 ≤ 300 nt
 - core (F1c–B1c): minimaal PAM + langste protospacer + 2 nt
@@ -225,45 +226,32 @@ Settings → Pages → Source "Deploy from a branch" → branch `main`, map
 `/docs`. Het bestand `docs/.nojekyll` zorgt dat Pages de bestanden
 ongemoeid doorgeeft in plaats van ze door Jekyll te halen.
 
-## Getoetst aan een gepubliceerde set
+## Geijkt op 41 gepubliceerde sets
 
-De LAMP-primers uit de STOPCovid-publicatie (Joung et al., [PMC7273289][stop])
-zijn experimenteel gevalideerd op het SARS-CoV-2 N-gen. Teruggerekend op
-NC_045512.2 zien ze er zo uit, naast de criteria die dit programma hanteert:
+De criteria komen niet uit vuistregels maar uit primersets die daadwerkelijk
+gepubliceerd en gebruikt zijn. Uit open-access publicaties in PubMed Central
+zijn 41 complete LAMP-sets gehaald en teruggelegd op hun doelsequentie, over
+bacteriën, virussen, parasieten en schimmels.
 
-| | gepubliceerd | criterium hier | |
-|---|---|---|---|
-| gat F3 → F2 | 57 nt | 0–60 | past |
-| F2 → F1c | 82 nt | 40–68 | buiten |
-| B1c → B2 | 70 nt | 40–68 | buiten |
-| gat B2 → B3 | 52 nt | 0–60 | past |
-| F2 → B2 | 178 nt | 120–200 | past |
-| core F1c–B1c | 26 nt | 0–100 | past |
-| F3 → B3 | 326 nt | ≤ 300 | buiten |
+Met de oorspronkelijke criteria, overgenomen uit de Primer Explorer-conventie,
+voldeed **0 van de 41 sets**: de Tm-vensters lagen 4 à 5 °C te hoog voor de
+Tm-berekening hier, en het F2→F1c venster van 40–68 nt lag naast de praktijk
+(gepubliceerd p5–p95: 59–85 nt). Na herijking voldoet **23 van de 41**. Dat is
+bewust geen 41 — wat nu nog afvalt zijn vooral homopolymeren van vijf of meer
+dezelfde basen, en die hoef je bij een nieuw ontwerp niet te accepteren.
 
-**Deze set zou hier dus worden afgekeurd**, op de F2→F1c afstand en de
-totale lengte. Dat zegt niet dat de set slecht is — hij werkt aantoonbaar —
-maar dat de criteria hier strenger zijn dan de praktijk. Wie een bestaande
-set wil narekenen, moet `--f2f1` en `--maxf3b3` verruimen.
+De cijfers, de pijplijn en de 41 sets staan in [`validation/`](validation/),
+zodat het narekenbaar en herhaalbaar is:
 
-Op datzelfde N-gen levert dit programma wél bruikbare sets: F3–B3 262–288 bp
-met beide loop-primers, en een F2–B2 van 177 bp tegenover de 178 bp van de
-gepubliceerde set.
+```bash
+python3 validation/check_published.py validation/published_sets.json
+```
 
-### De Tm's verdienen een waarschuwing
-
-Berekend met de standaardcondities hier (50 mM Na⁺, geen Mg²⁺) liggen de acht
-gepubliceerde primers op 54–59 °C, ruim onder de vensters van 58–63 en 63–67.
-Met LAMP-buffer erbij (8 mM Mg²⁺, 1,4 mM dNTP) stijgt elke Tm met ongeveer
-10 °C en komen ze op 63–69 °C, nu juist ietsje bóven die vensters.
-
-Een Tm-venster betekent dus alleen iets samen met de condities waaronder het
-is berekend. De vensters hier komen uit de Primer Explorer-conventie, de
-Tm-berekening uit SantaLucia bij 50 mM Na⁺ zonder Mg²⁺, en die twee horen
-niet per se bij elkaar. Reken je met `--mg 8`, verhoog dan de Tm-vensters
-navenant; het programma waarschuwt daarvoor.
-
-[stop]: https://pmc.ncbi.nlm.nih.gov/articles/PMC7273289/
+Twee dingen om in gedachten te houden. Een Tm-venster betekent alleen iets
+samen met de condities waaronder het berekend is: deze horen bij 50 mM Na⁺
+zonder Mg²⁺, en met 8 mM Mg²⁺ stijgt elke Tm ongeveer 10 °C. En 41 sets uit
+open-access publicaties met een bruikbaar accessienummer zijn geen
+representatieve steekproef van alle LAMP-assays.
 
 ## Wat dit programma níét doet
 

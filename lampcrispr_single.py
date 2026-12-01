@@ -199,19 +199,25 @@ class LampSettings:
     len_f1: tuple[int, int] = (18, 22)
     len_loop: tuple[int, int] = (16, 24)
 
-    # Tm-vensters (°C)
-    tm_outer: tuple[float, float] = (58.0, 63.0)   # F3, B3
-    tm_mid: tuple[float, float] = (58.0, 63.0)     # F2, B2
-    tm_inner: tuple[float, float] = (63.0, 67.0)   # F1c, B1c
-    tm_loop: tuple[float, float] = (58.0, 68.0)    # LF, LB (ideaal)
-    tm_loop_relaxed: tuple[float, float] = (52.0, 72.0)  # nood-venster
+    # Tm-vensters (°C), geijkt op 41 gepubliceerde LAMP-sets bij exact de
+    # condities hieronder (50 mM Na+, geen Mg2+, 250 nM oligo). Verander je
+    # die condities, dan moeten deze vensters mee: met 8 mM Mg2+ stijgt elke
+    # Tm ongeveer 10 °C. De eerder gebruikte Primer Explorer-getallen
+    # (58-63 / 63-67) horen bij een andere Tm-conventie en keurden vrijwel
+    # elke gepubliceerde set af.
+    tm_outer: tuple[float, float] = (50.0, 60.0)   # F3, B3
+    tm_mid: tuple[float, float] = (50.0, 60.0)     # F2, B2
+    tm_inner: tuple[float, float] = (54.0, 64.0)   # F1c, B1c
+    tm_loop: tuple[float, float] = (53.0, 62.0)    # LF, LB (ideaal)
+    tm_loop_relaxed: tuple[float, float] = (47.0, 67.0)  # nood-venster
 
-    gc: tuple[float, float] = (40.0, 65.0)
+    gc: tuple[float, float] = (30.0, 70.0)   # 302 gepubliceerde primers: p5 33, p95 65
     max_homopolymer: int = 4          # 5+ identieke basen wordt afgekeurd
     dg_end_max: float = -3.5          # 3'-eind dG37 moet hier onder liggen
 
     # afstanden (nt)
-    f2_to_f1: tuple[int, int] = (40, 68)      # F1.end - F2.start
+    f2_to_f1: tuple[int, int] = (55, 90)      # F1.end - F2.start; gepubliceerd
+                                              # p5-p95 is 59-85, niet 40-60
     gap_f3_f2: tuple[int, int] = (0, 60)      # F2.start - F3.end
     amplicon: tuple[int, int] = (120, 200)    # B2.end - F2.start
     core: tuple[int, int] = (0, 100)          # B1.start - F1.end
