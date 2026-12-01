@@ -1,0 +1,923 @@
+/* lampcrispr engine 0.1.0 - JS-port van de Python-versie.
+ *
+ * Doel: bit-voor-bit dezelfde uitkomsten als lampcrispr/*.py. Daarom staan
+ * de lusvolgordes, afrondingen en strafformules hier letterlijk zoals in
+ * Python, ook waar JS het korter zou kunnen. Insertieorde van dicts is in
+ * Python betekenisvol voor gelijke scores, dus hier overal Map, nooit {}.
+ */
+(function (root) {
+  'use strict';
+
+  // ======================================================================
+  // thermo
+  // ======================================================================
+
+  var R = 1.9872; // cal/(mol*K)
+
+  var NN = {
+    AA: [-7.9, -22.2], TT: [-7.9, -22.2],
+    AT: [-7.2, -20.4],
+    TA: [-7.2, -21.3],
+    CA: [-8.5, -22.7], TG: [-8.5, -22.7],
+    GT: [-8.4, -22.4], AC: [-8.4, -22.4],
+    CT: [-7.8, -21.0], AG: [-7.8, -21.0],
+    GA: [-8.2, -22.2], TC: [-8.2, -22.2],
+    CG: [-10.6, -27.2],
+    GC: [-9.8, -24.4],
+    GG: [-8.0, -19.9], CC: [-8.0, -19.9]
+  };
+
+  var NN_DG = {
+    AA: -1.00, TT: -1.00,
+    AT: -0.88,
+    TA: -0.58,
+    CA: -1.45, TG: -1.45,
+    GT: -1.44, AC: -1.44,
+    CT: -1.28, AG: -1.28,
+    GA: -1.30, TC: -1.30,
+    CG: -2.17,
+    GC: -2.24,
+    GG: -1.84, CC: -1.84
+  };
+
+  var INIT_GC = [0.1, -2.8];
+  var INIT_AT = [2.3, 4.1];
+
+  var COMP = {
+    A: 'T', C: 'G', G: 'C', T: 'A', U: 'A', N: 'N',
+    R: 'Y', Y: 'R', S: 'S', W: 'W', K: 'M', M: 'K',
+    B: 'V', D: 'H', H: 'D', V: 'B'
+  };
+
+  function revcomp(seq) {
+    var out = '';
+    for (var i = seq.length - 1; i >= 0; i--) {
+      out += COMP[seq[i]] || 'N';
+    }
+    return out;
+  }
+
+  /* Python's round() rondt halve waarden naar even; dat nabootsen houdt de
+   * rangschikking bij gelijke scores identiek aan de Python-versie. */
+  function rnd(x, n) {
+    var f = Math.pow(10, n);
+    var v = x * f;
+    var fl = Math.floor(v);
+    var diff = v - fl;
+    if (Math.abs(diff - 0.5) < 1e-9) {
+      return (fl % 2 === 0 ? fl : fl + 1) / f;
+    }
+    return Math.round(v) / f;
+  }
+
+  var _gcCache = new Map();
+  function gcPercent(seq) {
+    var hit = _gcCache.get(seq);
+    if (hit !== undefined) return hit;
+    if (!seq.length) return 0;
+    var n = 0;
+    for (var i = 0; i < seq.length; i++) {
+      if (seq[i] === 'G' || seq[i] === 'C') n++;
+    }
+    var val = 100 * n / seq.length;
+    _gcCache.set(seq, val);
+    return val;
+  }
+
+  var _hsCache = new Map();
+  function enthalpyEntropy(seq) {
+    var hit = _hsCache.get(seq);
+    if (hit !== undefined) return hit;
+    var dh = 0, ds = 0, i, p;
+    for (i = 0; i < seq.length - 1; i++) {
+      p = NN[seq.substr(i, 2)];
+      if (p) { dh += p[0]; ds += p[1]; }
+    }
+    var ends = [seq[0], seq[seq.length - 1]];
+    for (i = 0; i < 2; i++) {
+      p = (ends[i] === 'G' || ends[i] === 'C') ? INIT_GC : INIT_AT;
+      dh += p[0]; ds += p[1];
+    }
+    var val = [dh, ds];
+    _hsCache.set(seq, val);
+    return val;
+  }
+
+  var _tmCache = new Map();
+  function tm(seq, dnac_nM, na_mM, mg_mM, dntp_mM) {
+    dnac_nM = dnac_nM === undefined ? 250 : dnac_nM;
+    na_mM = na_mM === undefined ? 50 : na_mM;
+    mg_mM = mg_mM === undefined ? 0 : mg_mM;
+    dntp_mM = dntp_mM === undefined ? 0 : dntp_mM;
+    var key = seq + '|' + dnac_nM + '|' + na_mM + '|' + mg_mM + '|' + dntp_mM;
+    var hit = _tmCache.get(key);
+    if (hit !== undefined) return hit;
+    if (seq.length < 2) return NaN;
+
+    var hs = enthalpyEntropy(seq);
+    var naEq = na_mM;
+    var freeMg = Math.max(mg_mM - dntp_mM, 0);
+    if (freeMg > 0) naEq += 120 * Math.sqrt(freeMg);
+    var na = Math.max(naEq, 1e-3) / 1000;
+
+    var dsCorr = hs[1] + 0.368 * (seq.length - 1) * Math.log(na);
+    var ct = dnac_nM * 1e-9;
+    var val = (hs[0] * 1000) / (dsCorr + R * Math.log(ct)) - 273.15;
+    _tmCache.set(key, val);
+    return val;
+  }
+
+  function dgEnd(seq, n, threePrime) {
+    n = n === undefined ? 5 : n;
+    var sub = threePrime === false ? seq.slice(0, n) : seq.slice(-n);
+    var total = 0;
+    for (var i = 0; i < sub.length - 1; i++) {
+      var v = NN_DG[sub.substr(i, 2)];
+      total += (v === undefined ? 0 : v);
+    }
+    return total;
+  }
+
+  var _hpCache = new Map();
+  function maxHomopolymer(seq) {
+    var hit = _hpCache.get(seq);
+    if (hit !== undefined) return hit;
+    var best = 1, run = 1;
+    for (var i = 1; i < seq.length; i++) {
+      run = seq[i] === seq[i - 1] ? run + 1 : 1;
+      if (run > best) best = run;
+    }
+    var val = seq.length ? best : 0;
+    _hpCache.set(seq, val);
+    return val;
+  }
+
+  var _scCache = new Map();
+  function maxSelfComplement(seq, minLen) {
+    minLen = minLen === undefined ? 4 : minLen;
+    var key = seq + '|' + minLen;
+    var hit = _scCache.get(key);
+    if (hit !== undefined) return hit;
+    var rc = revcomp(seq);
+    var n = seq.length;
+    var best = 0;
+    var prev = new Int32Array(n + 1);
+    var cur = new Int32Array(n + 1);
+    for (var i = 1; i <= n; i++) {
+      cur.fill(0);
+      for (var j = 1; j <= n; j++) {
+        if (seq[i - 1] === rc[j - 1]) {
+          cur[j] = prev[j - 1] + 1;
+          if (cur[j] > best) best = cur[j];
+        }
+      }
+      var swap = prev; prev = cur; cur = swap;
+    }
+    var val = best >= minLen ? best : 0;
+    _scCache.set(key, val);
+    return val;
+  }
+
+  // ======================================================================
+  // instellingen
+  // ======================================================================
+
+  function lampDefaults() {
+    return {
+      len_f3: [17, 22], len_f2: [18, 22], len_f1: [18, 22], len_loop: [16, 24],
+      tm_outer: [58.0, 63.0], tm_mid: [58.0, 63.0], tm_inner: [63.0, 67.0],
+      tm_loop: [58.0, 68.0], tm_loop_relaxed: [52.0, 72.0],
+      gc: [40.0, 65.0], max_homopolymer: 4, dg_end_max: -3.5,
+      f2_to_f1: [40, 68], gap_f3_f2: [0, 25], amplicon: [120, 200],
+      core: [0, 100], max_f3_b3: 300,
+      dnac_nM: 250.0, na_mM: 50.0, mg_mM: 0.0, dntp_mM: 0.0,
+      per_anchor: 25, per_pos: 8, max_sets: 200, max_half_sets: 1500,
+      loop_penalty: 6.0, want_loops: 2
+    };
+  }
+
+  /* De Primer Explorer-vensters horen bij een LAMP van 65 C; bij een andere
+   * reactietemperatuur schuift het hele stelsel even hard mee. */
+  function windowsForTemp(reactionTemp) {
+    var d = reactionTemp - 65.0;
+    var base = lampDefaults();
+    return {
+      tm_outer: [base.tm_outer[0] + d, base.tm_outer[1] + d],
+      tm_mid: [base.tm_mid[0] + d, base.tm_mid[1] + d],
+      tm_inner: [base.tm_inner[0] + d, base.tm_inner[1] + d],
+      tm_loop: [base.tm_loop[0] + d, base.tm_loop[1] + d],
+      tm_loop_relaxed: [base.tm_loop_relaxed[0] + d, base.tm_loop_relaxed[1] + d]
+    };
+  }
+
+  function tmOf(st, seq) {
+    return tm(seq, st.dnac_nM, st.na_mM, st.mg_mM, st.dntp_mM);
+  }
+
+  // ======================================================================
+  // oligo-kandidaten
+  // ======================================================================
+
+  function mkOligo(name, start, end, strand, seq, t, gc, dg3, penalty) {
+    return {
+      name: name, start: start, end: end, strand: strand, seq: seq,
+      tm: t, gc: gc, dg3: dg3, penalty: penalty, relaxed: false,
+      length: end - start
+    };
+  }
+
+  function candidates(seq, name, strand, lengths, tmWindow, st, lo, hi) {
+    lo = lo === undefined ? 0 : lo;
+    hi = hi === undefined ? seq.length : hi;
+    var tmLo = tmWindow[0], tmHi = tmWindow[1];
+    var tmOpt = (tmLo + tmHi) / 2;
+    var gcLo = st.gc[0], gcHi = st.gc[1];
+    var out = [];
+    for (var length = lengths[0]; length <= lengths[1]; length++) {
+      for (var start = lo; start <= hi - length; start++) {
+        var region = seq.substr(start, length);
+        if (region.indexOf('N') !== -1) continue;
+        var primer = strand === '+' ? region : revcomp(region);
+        var gc = gcPercent(primer);
+        if (!(gcLo <= gc && gc <= gcHi)) continue;
+        if (maxHomopolymer(primer) > st.max_homopolymer) continue;
+        var t = tmOf(st, primer);
+        if (!(tmLo <= t && t <= tmHi)) continue;
+        var dg3 = dgEnd(primer, 5, true);
+        if (dg3 > st.dg_end_max) continue;
+        var pen = Math.abs(t - tmOpt) * 1.0 + Math.abs(gc - 50.0) * 0.05;
+        var sc = maxSelfComplement(primer, 5);
+        if (sc) pen += (sc - 4) * 0.8;
+        out.push(mkOligo(name, start, start + length, strand, primer,
+                         rnd(t, 2), rnd(gc, 1), rnd(dg3, 2), rnd(pen, 3)));
+      }
+    }
+    return out;
+  }
+
+  // ======================================================================
+  // halve sets
+  // ======================================================================
+
+  function bestPerAnchor(cands, keyFn, keep) {
+    var byk = new Map();
+    for (var i = 0; i < cands.length; i++) {
+      var k = keyFn(cands[i]);
+      if (!byk.has(k)) byk.set(k, []);
+      byk.get(k).push(cands[i]);
+    }
+    byk.forEach(function (lst) {
+      lst.sort(function (a, b) { return a.penalty - b.penalty; });
+      if (lst.length > keep) lst.length = keep;
+    });
+    return byk;
+  }
+
+  function outerLookup(byk, maxAnchor, gap, forward) {
+    var gLo = gap[0], gHi = gap[1];
+    var out = new Map();
+    for (var anchor = 0; anchor <= maxAnchor; anchor++) {
+      var best = null;
+      var from = forward ? anchor - gHi : anchor + gLo;
+      var to = forward ? anchor - gLo : anchor + gHi;
+      for (var pos = from; pos <= to; pos++) {
+        var lst = byk.get(pos);
+        if (!lst) continue;
+        for (var i = 0; i < lst.length; i++) {
+          var o = lst[i];
+          var gapLen = forward ? (anchor - pos) : (pos - anchor);
+          var pen = o.penalty + Math.max(0, gapLen - 20) * 0.02;
+          if (best === null || pen < best.penalty) {
+            best = mkOligo(o.name, o.start, o.end, o.strand, o.seq,
+                           o.tm, o.gc, o.dg3, rnd(pen, 3));
+          }
+        }
+      }
+      if (best !== null) out.set(anchor, best);
+    }
+    return out;
+  }
+
+  /* Houd de globaal beste `limit` halve sets over. Bij lage
+   * reactietemperaturen slagen veel meer primers voor het Tm-venster, waardoor
+   * het aantal combinaties in de join ontploft; deze bovengrens houdt de
+   * rekentijd vlak. De weggegooide helften zijn de slechtst scorende. */
+  function capHalves(out, limit) {
+    var total = 0;
+    out.forEach(function (lst) { total += lst.length; });
+    if (total <= limit) return out;
+    var flat = [];
+    out.forEach(function (lst, k) {
+      for (var i = 0; i < lst.length; i++) flat.push([lst[i].penalty, k, i]);
+    });
+    flat.sort(function (a, b) {
+      return (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]);
+    });
+    var keep = new Set();
+    for (var n = 0; n < limit && n < flat.length; n++) {
+      keep.add(flat[n][1] + ':' + flat[n][2]);
+    }
+    var fresh = new Map();                 // oorspronkelijke volgorde bewaren
+    out.forEach(function (lst, k) {
+      var sub = [];
+      for (var i = 0; i < lst.length; i++) {
+        if (keep.has(k + ':' + i)) sub.push(lst[i]);
+      }
+      if (sub.length) fresh.set(k, sub);
+    });
+    return fresh;
+  }
+
+  function buildFHalf(seq, st) {
+    var keep = st.per_pos;
+    var f1ByEnd = bestPerAnchor(
+      candidates(seq, 'F1', '-', st.len_f1, st.tm_inner, st),
+      function (o) { return o.end; }, keep);
+    var f2ByStart = bestPerAnchor(
+      candidates(seq, 'F2', '+', st.len_f2, st.tm_mid, st),
+      function (o) { return o.start; }, keep);
+    var f3ByEnd = bestPerAnchor(
+      candidates(seq, 'F3', '+', st.len_f3, st.tm_outer, st),
+      function (o) { return o.end; }, keep);
+    var f3Best = outerLookup(f3ByEnd, seq.length, st.gap_f3_f2, true);
+
+    var dLo = st.f2_to_f1[0], dHi = st.f2_to_f1[1];
+    var loopMin = st.len_loop[0];
+    var out = new Map();
+    f1ByEnd.forEach(function (f1List, e1) {
+      for (var s2 = e1 - dHi; s2 <= e1 - dLo; s2++) {
+        var f3 = f3Best.get(s2);
+        if (!f3) continue;
+        var f2List = f2ByStart.get(s2);
+        if (!f2List) continue;
+        for (var a = 0; a < f2List.length; a++) {
+          var f2 = f2List[a];
+          for (var b = 0; b < f1List.length; b++) {
+            var f1 = f1List[b];
+            if (f2.end > f1.start) continue;
+            var loopRoom = f1.start - f2.end;
+            var pen = f1.penalty + f2.penalty + f3.penalty
+                      + Math.max(0, loopMin - loopRoom) * 1.00;
+            if (!out.has(s2)) out.set(s2, []);
+            out.get(s2).push({ outer: f3, mid: f2, inner: f1,
+                               penalty: rnd(pen, 3) });
+          }
+        }
+      }
+    });
+    out.forEach(function (lst) {
+      lst.sort(function (x, y) { return x.penalty - y.penalty; });
+      if (lst.length > st.per_anchor) lst.length = st.per_anchor;
+    });
+    return capHalves(out, st.max_half_sets);
+  }
+
+  function buildBHalf(seq, st) {
+    var keep = st.per_pos;
+    var b1ByStart = bestPerAnchor(
+      candidates(seq, 'B1', '+', st.len_f1, st.tm_inner, st),
+      function (o) { return o.start; }, keep);
+    var b2ByEnd = bestPerAnchor(
+      candidates(seq, 'B2', '-', st.len_f2, st.tm_mid, st),
+      function (o) { return o.end; }, keep);
+    var b3ByStart = bestPerAnchor(
+      candidates(seq, 'B3', '-', st.len_f3, st.tm_outer, st),
+      function (o) { return o.start; }, keep);
+    var b3Best = outerLookup(b3ByStart, seq.length, st.gap_f3_f2, false);
+
+    var dLo = st.f2_to_f1[0], dHi = st.f2_to_f1[1];
+    var loopMin = st.len_loop[0];
+    var out = new Map();
+    b1ByStart.forEach(function (b1List, s1) {
+      for (var e2 = s1 + dLo; e2 <= s1 + dHi; e2++) {
+        var b3 = b3Best.get(e2);
+        if (!b3) continue;
+        var b2List = b2ByEnd.get(e2);
+        if (!b2List) continue;
+        for (var a = 0; a < b2List.length; a++) {
+          var b2 = b2List[a];
+          for (var b = 0; b < b1List.length; b++) {
+            var b1 = b1List[b];
+            if (b2.start < b1.end) continue;
+            var loopRoom = b2.start - b1.end;
+            var pen = b1.penalty + b2.penalty + b3.penalty
+                      + Math.max(0, loopMin - loopRoom) * 1.00;
+            if (!out.has(e2)) out.set(e2, []);
+            out.get(e2).push({ outer: b3, mid: b2, inner: b1,
+                               penalty: rnd(pen, 3) });
+          }
+        }
+      }
+    });
+    out.forEach(function (lst) {
+      lst.sort(function (x, y) { return x.penalty - y.penalty; });
+      if (lst.length > st.per_anchor) lst.length = st.per_anchor;
+    });
+    return capHalves(out, st.max_half_sets);
+  }
+
+  // ======================================================================
+  // loop-primers
+  // ======================================================================
+
+  function bestLoop(seq, lo, hi, name, strand, st, cache) {
+    if (cache) {
+      var key = lo + ':' + hi + ':' + name + ':' + strand;
+      if (!cache.has(key)) {
+        cache.set(key, bestLoop(seq, lo, hi, name, strand, st, null));
+      }
+      return cache.get(key);
+    }
+    if (hi - lo < st.len_loop[0]) return null;
+    var cands = candidates(seq, name, strand, st.len_loop, st.tm_loop, st, lo, hi);
+    if (cands.length) {
+      cands.sort(function (a, b) { return a.penalty - b.penalty; });
+      return cands[0];
+    }
+    var relaxed = Object.assign({}, st, {
+      gc: [25.0, 75.0], dg_end_max: -2.0, max_homopolymer: 5
+    });
+    cands = candidates(seq, name, strand, st.len_loop, st.tm_loop_relaxed,
+                       relaxed, lo, hi);
+    if (!cands.length) return null;
+    cands.sort(function (a, b) { return a.penalty - b.penalty; });
+    var best = cands[0];
+    best.relaxed = true;
+    best.penalty = rnd(best.penalty + 1.0, 3);
+    return best;
+  }
+
+  // ======================================================================
+  // complete set
+  // ======================================================================
+
+  function mkSet(f3, f2, f1, b1, b2, b3, lf, lb, penalty) {
+    return {
+      f3: f3, f2: f2, f1: f1, b1: b1, b2: b2, b3: b3, lf: lf, lb: lb,
+      penalty: penalty, crispr: [], crispr_best: null,
+      fip: f1.seq + f2.seq,
+      bip: b1.seq + b2.seq,
+      amplicon: [f3.start, b3.end],
+      core: [f1.end, b1.start],
+      loop_f_region: [f2.end, f1.start],
+      loop_b_region: [b1.end, b2.start]
+    };
+  }
+
+  function setOligos(s) {
+    var out = [s.f3, s.f2, s.f1, s.b1, s.b2, s.b3];
+    if (s.lf) out.push(s.lf);
+    if (s.lb) out.push(s.lb);
+    return out;
+  }
+
+  function design(seq, st) {
+    st = st || lampDefaults();
+    seq = seq.toUpperCase();
+    var loopCache = new Map();
+    var fHalf = buildFHalf(seq, st);
+    var bHalf = buildBHalf(seq, st);
+    if (!fHalf.size || !bHalf.size) return [];
+
+    var aLo = st.amplicon[0], aHi = st.amplicon[1];
+    var cLo = st.core[0], cHi = st.core[1];
+    var sets = [];
+
+    bHalf.forEach(function (bList, e2b) {
+      for (var s2f = e2b - aHi; s2f <= e2b - aLo; s2f++) {
+        var fList = fHalf.get(s2f);
+        if (!fList || !fList.length) continue;
+        for (var i = 0; i < bList.length; i++) {
+          var b = bList[i];
+          for (var j = 0; j < fList.length; j++) {
+            var f = fList[j];
+            var coreLen = b.inner.start - f.inner.end;
+            if (!(cLo <= coreLen && coreLen <= cHi)) continue;
+            if (b.outer.end - f.outer.start > st.max_f3_b3) continue;
+            var lf = bestLoop(seq, f.mid.end, f.inner.start, 'LF', '-',
+                              st, loopCache);
+            var lb = bestLoop(seq, b.inner.end, b.mid.start, 'LB', '+',
+                              st, loopCache);
+            var pen = f.penalty + b.penalty;
+            var nLoops = (lf !== null ? 1 : 0) + (lb !== null ? 1 : 0);
+            if (nLoops < st.want_loops) {
+              pen += st.loop_penalty * (st.want_loops - nLoops);
+            }
+            sets.push(mkSet(f.outer, f.mid, f.inner, b.inner, b.mid, b.outer,
+                            lf, lb, rnd(pen, 3)));
+          }
+        }
+      }
+    });
+
+    sets.sort(function (a, b) { return a.penalty - b.penalty; });
+    return diversify(sets, st.max_sets);
+  }
+
+  function anchorsOf(s) {
+    return [s.f3.start, s.f2.start, s.f1.end, s.b1.start, s.b2.end, s.b3.end];
+  }
+
+  function diversify(sets, limit, minShift, minDiff) {
+    minShift = minShift === undefined ? 5 : minShift;
+    minDiff = minDiff === undefined ? 3 : minDiff;
+    var kept = [];
+    for (var i = 0; i < sets.length; i++) {
+      var key = anchorsOf(sets[i]);
+      var tooClose = false;
+      for (var k = 0; k < kept.length; k++) {
+        var other = anchorsOf(kept[k]);
+        var diff = 0;
+        for (var a = 0; a < key.length; a++) {
+          if (Math.abs(key[a] - other[a]) >= minShift) diff++;
+        }
+        if (diff < minDiff) { tooClose = true; break; }
+      }
+      if (tooClose) continue;
+      kept.push(sets[i]);
+      if (kept.length >= limit) break;
+    }
+    return kept;
+  }
+
+  // ======================================================================
+  // crispr
+  // ======================================================================
+
+  var IUPAC = {
+    A: 'A', C: 'C', G: 'G', T: 'T', U: 'T',
+    R: 'AG', Y: 'CT', S: 'CG', W: 'AT', K: 'GT', M: 'AC',
+    B: 'CGT', D: 'AGT', H: 'ACT', V: 'ACG', N: 'ACGT'
+  };
+
+  var SC_LB = 'AAUUUCUACUAAGUGUAGAU';   // LbCas12a crRNA-repeat
+  var SC_AS = 'AAUUUCUACUAAGUUUAGAU';   // AsCas12a crRNA-repeat
+
+  /* Enzympresets. tempMax = hoogste temperatuur waarbij het enzym nog actief
+   * is; null betekent: niet thermostabiel, dus geen one-pot met LAMP. */
+  var ENZYMES = {
+    'cas12a-nttn': {
+      pam: 'NTTN', side: 5, spacer: [20, 23], scaffold: SC_LB,
+      label: 'Cas12a, ruime PAM (NTTN)', tempMax: null,
+      note: 'Ruime PAM-variant (o.a. enAsCas12a). Cas12a is niet thermostabiel: gebruik een twee-staps protocol (eerst LAMP, daarna de Cas-reactie bij 37 C).'
+    },
+    'cas12a-tttv': {
+      pam: 'TTTV', side: 5, spacer: [20, 23], scaffold: SC_LB,
+      label: 'Cas12a, strikte PAM (TTTV)', tempMax: null,
+      note: 'Klassieke Cas12a-PAM. Niet thermostabiel: twee-staps protocol.'
+    },
+    'lbcas12a': {
+      pam: 'TTTV', side: 5, spacer: [20, 23], scaffold: SC_LB,
+      label: 'LbCas12a (TTTV)', tempMax: null,
+      note: 'Lachnospiraceae bacterium ND2006. Niet thermostabiel: twee-staps protocol.'
+    },
+    'ascas12a': {
+      pam: 'TTTV', side: 5, spacer: [20, 23], scaffold: SC_AS,
+      label: 'AsCas12a (TTTV)', tempMax: null,
+      note: 'Acidaminococcus sp. BV3L6. Niet thermostabiel: twee-staps protocol.'
+    },
+    'aapcas12b': {
+      pam: 'TTN', side: 5, spacer: [20, 20], scaffold: null,
+      label: 'AapCas12b - Alicyclobacillus acidiphilus (TTN)', tempMax: 60,
+      note: 'Thermostabiel, gebruikt in STOPCovid voor one-pot RT-LAMP. Activiteit valt weg boven ~60 C. Cas12b werkt met een lang, enzym-specifiek sgRNA; alleen de spacer wordt hier gegeven.'
+    },
+    'aaccas12b': {
+      pam: 'TTN', side: 5, spacer: [20, 20], scaffold: null,
+      label: 'AacCas12b - Alicyclobacillus acidoterrestris (TTN)', tempMax: 60,
+      note: 'Thermostabiel. Activiteit valt weg boven ~60 C. Werkt met een lang, enzym-specifiek sgRNA; alleen de spacer wordt hier gegeven.'
+    },
+    'bthcas12b': {
+      pam: 'ATTN', side: 5, spacer: [19, 20], scaffold: null,
+      label: 'BthCas12b - Bacillus thermoamylovorans (ATTN)', tempMax: 60,
+      note: 'Strakkere PAM (ATTN). De verwerkte crRNA-spacer is 19 nt; 20 nt wordt ook gebruikt. Alleen de spacer wordt gegeven.'
+    },
+    'spcas9': {
+      pam: 'NGG', side: 3, spacer: [20, 20], scaffold: null,
+      label: 'SpCas9 (NGG)', tempMax: null,
+      note: "PAM ligt 3' van de protospacer. Niet thermostabiel: twee-staps protocol."
+    }
+  };
+
+  function crisprDefaults() {
+    return {
+      pam: 'NTTN', pam_side: 5, spacer_len: [20, 23],
+      gc: [25.0, 70.0], max_homopolymer: 4,
+      scaffold: 'AAUUUCUACUAAGUGUAGAU'
+    };
+  }
+
+  function crisprForEnzyme(name) {
+    var e = ENZYMES[String(name).toLowerCase()];
+    if (!e) throw new Error('onbekend enzym: ' + name);
+    var st = crisprDefaults();
+    st.pam = e.pam;
+    st.pam_side = e.side;
+    st.spacer_len = [e.spacer[0], e.spacer[1]];
+    st.scaffold = e.scaffold;
+    return st;
+  }
+
+  function matchPam(seq, motif) {
+    if (seq.length !== motif.length) return false;
+    for (var i = 0; i < motif.length; i++) {
+      var allowed = IUPAC[motif[i]];
+      if (!allowed || allowed.indexOf(seq[i]) === -1) return false;
+    }
+    return true;
+  }
+
+  function mkSite(strand, start, end, pam, proto, gc) {
+    return {
+      strand: strand, start: start, end: end, pam: pam, protospacer: proto,
+      spacer_rna: proto.replace(/T/g, 'U'), gc: gc,
+      region: '', conflict: '', score: 0, note: ''
+    };
+  }
+
+  function scanStrand(seq, strand, offsetMap, st) {
+    var out = [];
+    var plen = st.pam.length;
+    for (var slen = st.spacer_len[0]; slen <= st.spacer_len[1]; slen++) {
+      var total = plen + slen;
+      for (var i = 0; i + total <= seq.length; i++) {
+        var block = seq.substr(i, total);
+        if (block.indexOf('N') !== -1) continue;
+        var pam, proto;
+        if (st.pam_side === 5) {
+          pam = block.slice(0, plen); proto = block.slice(plen);
+        } else {
+          proto = block.slice(0, slen); pam = block.slice(slen);
+        }
+        if (!matchPam(pam, st.pam)) continue;
+        var gc = gcPercent(proto);
+        if (!(st.gc[0] <= gc && gc <= st.gc[1])) continue;
+        if (maxHomopolymer(proto) > st.max_homopolymer) continue;
+        var ab = offsetMap(i, i + total);
+        out.push(mkSite(strand, ab[0], ab[1], pam, proto, rnd(gc, 1)));
+      }
+    }
+    return out;
+  }
+
+  function scoreSite(s, st) {
+    var sc = 10.0;
+    sc -= Math.abs(s.gc - 50.0) * 0.06;
+    if (st.pam_side === 5 && s.pam.slice(1, 3) === 'TT') {
+      if (s.pam[0] === 'T') sc += 1.5;
+      if (s.pam.length >= 4 && 'ACG'.indexOf(s.pam[3]) !== -1) sc += 0.5;
+    }
+    if (s.protospacer[0] === 'T') sc += 0.2;
+    if (s.protospacer.indexOf('TTTT') !== -1) sc -= 1.0;
+    sc -= Math.max(0, maxHomopolymer(s.protospacer) - 3) * 0.4;
+    return sc;
+  }
+
+  function dedupeSites(sites) {
+    var seen = new Set();
+    var out = [];
+    for (var i = 0; i < sites.length; i++) {
+      var s = sites[i];
+      var anchor = s.strand === '+' ? s.start : s.end;
+      var key = s.strand + ':' + anchor;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(s);
+    }
+    return out;
+  }
+
+  function findSites(seq, st, lo, hi) {
+    st = st || crisprDefaults();
+    seq = seq.toUpperCase();
+    lo = lo === undefined ? 0 : lo;
+    hi = hi === undefined ? seq.length : hi;
+    var window = seq.slice(lo, hi);
+    var n = window.length;
+
+    var plus = scanStrand(window, '+', function (a, b) {
+      return [lo + a, lo + b];
+    }, st);
+    var rc = revcomp(window);
+    var minus = scanStrand(rc, '-', function (a, b) {
+      return [lo + n - b, lo + n - a];
+    }, st);
+
+    var sites = plus.concat(minus);
+    for (var i = 0; i < sites.length; i++) {
+      sites[i].score = rnd(scoreSite(sites[i], st), 3);
+    }
+    sites.sort(function (a, b) { return b.score - a.score; });
+    return dedupeSites(sites);
+  }
+
+  function annotateForLampSet(seq, lampSet, st, allowLoops) {
+    st = st || crisprDefaults();
+    allowLoops = allowLoops !== false;
+    var results = [];
+    var i, s;
+
+    var core = findSites(seq, st, lampSet.core[0], lampSet.core[1]);
+    for (i = 0; i < core.length; i++) {
+      s = core[i];
+      s.region = 'core';
+      s.conflict = '';
+      s.score += 3.0;
+      s.note = 'tussen F1c en B1c; LF en LB blijven beide bruikbaar';
+      results.push(s);
+    }
+
+    if (allowLoops) {
+      var fl = findSites(seq, st, lampSet.loop_f_region[0],
+                         lampSet.loop_f_region[1]);
+      for (i = 0; i < fl.length; i++) {
+        s = fl[i];
+        s.region = 'loopF';
+        s.conflict = 'LF';
+        s.note = 'overlapt de LF-regio; LF-primer weglaten';
+        results.push(s);
+      }
+      var bl = findSites(seq, st, lampSet.loop_b_region[0],
+                         lampSet.loop_b_region[1]);
+      for (i = 0; i < bl.length; i++) {
+        s = bl[i];
+        s.region = 'loopB';
+        s.conflict = 'LB';
+        s.note = 'overlapt de LB-regio; LB-primer weglaten';
+        results.push(s);
+      }
+    }
+
+    for (i = 0; i < results.length; i++) {
+      s = results[i];
+      if (s.conflict === 'LF' && lampSet.lf === null) {
+        s.conflict = '';
+        s.note = 'loopF-regio, maar er is geen LF-primer: geen conflict';
+        s.score += 1.0;
+      } else if (s.conflict === 'LB' && lampSet.lb === null) {
+        s.conflict = '';
+        s.note = 'loopB-regio, maar er is geen LB-primer: geen conflict';
+        s.score += 1.0;
+      } else if (s.conflict) {
+        s.score -= 1.0;
+      }
+      s.score = rnd(s.score, 3);
+    }
+
+    results.sort(function (a, b) { return b.score - a.score; });
+    return results;
+  }
+
+  // ======================================================================
+  // pipeline
+  // ======================================================================
+
+  function effectiveCoreMin(crSt) {
+    return crSt.pam.length + crSt.spacer_len[1] + 2;
+  }
+
+  function widen(w, d) { return [w[0] - d, w[1] + d]; }
+
+  var RELAX_STAGES = [
+    ['strikt', null],
+    ['GC-venster 30-70%, primers tot 25 nt',
+     { gc: [30.0, 70.0], len_f3: [17, 25], len_f2: [18, 25],
+       len_f1: [18, 25], len_loop: [16, 26] }],
+    ["Tm-vensters +/-2 C, GC 25-75%, primers tot 28 nt, ruimer amplicon",
+     { gc: [25.0, 75.0], len_f3: [17, 28], len_f2: [18, 28],
+       len_f1: [18, 28], len_loop: [16, 28], f2_to_f1: [38, 72],
+       amplicon: [110, 220], tm_outer: null, tm_mid: null, tm_inner: null }],
+    ["loop-primers niet vereist, soepeler 3'-eind",
+     { gc: [25.0, 75.0], len_f3: [17, 28], len_f2: [18, 28],
+       len_f1: [18, 28], len_loop: [16, 28], f2_to_f1: [38, 72],
+       amplicon: [110, 220], tm_outer: null, tm_mid: null, tm_inner: null,
+       want_loops: 0, dg_end_max: -2.5, max_homopolymer: 5 }]
+  ];
+
+  function applyStage(base, over) {
+    var kw = Object.assign({}, over);
+    ['tm_outer', 'tm_mid', 'tm_inner'].forEach(function (f) {
+      if (f in kw && kw[f] === null) kw[f] = widen(base[f], 2.0);
+    });
+    return Object.assign({}, base, kw);
+  }
+
+  function runWithNotes(seq, opts) {
+    opts = opts || {};
+    var base = opts.lamp || lampDefaults();
+    var crSt = opts.crispr || crisprDefaults();
+    var top = opts.top === undefined ? 5 : opts.top;
+    var requireCrrna = opts.requireCrrna !== false;
+    var preferCore = opts.preferCore !== false;
+    var allowLoops = opts.allowLoops !== false;
+    var autoRelax = opts.autoRelax !== false;
+
+    var stages = autoRelax ? RELAX_STAGES : RELAX_STAGES.slice(0, 1);
+    var notes = [];
+    for (var i = 0; i < stages.length; i++) {
+      var label = stages[i][0], over = stages[i][1];
+      var st = over ? applyStage(base, over) : base;
+      var sets = runOnce(seq, st, crSt, top, requireCrrna, preferCore,
+                         allowLoops);
+      if (sets.length) {
+        if (over) notes.push('eisen verruimd om iets te vinden: ' + label);
+        return { sets: sets, notes: notes, settings: st };
+      }
+    }
+    return { sets: [], notes: notes, settings: base };
+  }
+
+  function runOnce(seq, lampSt, crSt, top, requireCrrna, preferCore,
+                   allowLoops) {
+    var need = crSt.pam.length + crSt.spacer_len[1] + 2;
+    if (preferCore && lampSt.core[0] < need) {
+      lampSt = Object.assign({}, lampSt, {
+        core: [need, Math.max(lampSt.core[1], need + 30)]
+      });
+    }
+
+    var sets = design(seq, lampSt);
+    var scored = [];
+    for (var i = 0; i < sets.length; i++) {
+      var s = sets[i];
+      var sites = annotateForLampSet(seq, s, crSt, allowLoops);
+      s.crispr = sites;
+      s.crispr_best = sites.length ? sites[0] : null;
+      if (requireCrrna && !sites.length) continue;
+      var pen = s.penalty;
+      if (sites.length) {
+        var best = sites[0];
+        pen -= best.score * 0.35;
+        if (preferCore && best.region !== 'core') pen += 2.0;
+        var nCore = 0;
+        for (var j = 0; j < sites.length; j++) {
+          if (sites[j].region === 'core') nCore++;
+        }
+        pen -= Math.min(nCore, 5) * 0.15;
+      } else {
+        pen += 10.0;
+      }
+      scored.push([rnd(pen, 3), s]);
+    }
+
+    scored.sort(function (a, b) { return a[0] - b[0]; });
+    var out = [];
+    for (var k = 0; k < scored.length && k < top; k++) {
+      scored[k][1].penalty = scored[k][0];
+      out.push(scored[k][1]);
+    }
+    return out;
+  }
+
+  // ======================================================================
+  // invoer
+  // ======================================================================
+
+  /* Leest platte sequentie of FASTA; geeft {name, seq, warnings}. */
+  function parseInput(text) {
+    var name = '';
+    var lines = String(text).split(/\r?\n/);
+    var parts = [];
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i].trim();
+      if (!ln) continue;
+      if (ln[0] === '>') {
+        if (!name) name = ln.slice(1).split(/\s+/)[0] || 'target';
+        continue;
+      }
+      parts.push(ln);
+    }
+    var raw = parts.join('').toUpperCase().replace(/[\s0-9]/g, '');
+    var seq = '';
+    var bad = {};
+    for (var j = 0; j < raw.length; j++) {
+      var c = raw[j];
+      if (c === 'U') { seq += 'T'; bad.U = true; continue; }
+      if ('ACGTN'.indexOf(c) !== -1) { seq += c; continue; }
+      if (IUPAC[c]) { seq += 'N'; bad[c] = true; continue; }
+      bad[c] = true;
+    }
+    var warnings = [];
+    if (bad.U) warnings.push('U gelezen als T (RNA-invoer)');
+    var others = Object.keys(bad).filter(function (c) { return c !== 'U'; });
+    if (others.length) {
+      warnings.push('onverwachte tekens vervangen door N: ' + others.join(' '));
+    }
+    return { name: name || 'target', seq: seq, warnings: warnings };
+  }
+
+  var api = {
+    version: '0.1.0',
+    revcomp: revcomp, tm: tm, gcPercent: gcPercent, dgEnd: dgEnd,
+    maxHomopolymer: maxHomopolymer, maxSelfComplement: maxSelfComplement,
+    lampDefaults: lampDefaults, crisprDefaults: crisprDefaults,
+    crisprForEnzyme: crisprForEnzyme, ENZYMES: ENZYMES,
+    windowsForTemp: windowsForTemp,
+    candidates: candidates, design: design, setOligos: setOligos,
+    findSites: findSites, annotateForLampSet: annotateForLampSet,
+    matchPam: matchPam, effectiveCoreMin: effectiveCoreMin,
+    runWithNotes: runWithNotes, parseInput: parseInput, rnd: rnd
+  };
+
+  root.LampCrispr = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

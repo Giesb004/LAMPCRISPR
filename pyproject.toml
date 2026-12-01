@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lampcrispr"
+version = "0.1.0"
+description = "LAMP-primerdesign met een CRISPR-crRNA-plek tussen de primers"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+lampcrispr = "lampcrispr.cli:main"
+
+[tool.setuptools]
+packages = ["lampcrispr"]

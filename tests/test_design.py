@@ -1,0 +1,171 @@
+"""Controles op de boekhouding: orientaties, coordinaten en PAM's.
+
+Draaien:  python3 -m pytest -q     of     python3 tests/test_design.py
+"""
+
+from __future__ import annotations
+
+import os
+import random
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from lampcrispr import crispr as cr                      # noqa: E402
+from lampcrispr.design import Settings as LampSettings   # noqa: E402
+from lampcrispr.pipeline import run                      # noqa: E402
+from lampcrispr.thermo import revcomp, tm                # noqa: E402
+
+
+def make_seq(n: int = 800, seed: int = 11) -> str:
+    rng = random.Random(seed)
+    return "".join(rng.choice("ACGT") for _ in range(n))
+
+
+SEQ = make_seq()
+SETS = run(SEQ, LampSettings(), cr.Settings(), top=5)
+
+
+def test_er_zijn_sets():
+    assert SETS, "geen enkele LAMP-set gevonden op de testsequentie"
+
+
+def test_revcomp_is_involutie():
+    assert revcomp(revcomp(SEQ)) == SEQ
+    assert revcomp("ACGT") == "ACGT"
+    assert revcomp("AAAA") == "TTTT"
+
+
+def test_tm_plausibel():
+    # GC-rijker oligo van gelijke lengte hoort een hogere Tm te hebben
+    assert tm("GCGCGCGCGCGCGCGCGCGC") > tm("ATATATATATATATATATAT")
+    # 20mer met ~50% GC ligt bij standaardcondities ruwweg tussen 50 en 70 C
+    t = tm("ACGTGACCTGATCGAATCGG")
+    assert 50.0 < t < 70.0, t
+    # langer = hogere Tm
+    assert tm("ACGTGACCTGATCGAATCGGTTAC") > tm("ACGTGACCTGATCGAATCGG")
+
+
+def test_regio_ordening_en_geen_overlap():
+    for s in SETS:
+        pos = [s.f3, s.f2, s.f1, s.b1, s.b2, s.b3]
+        for a, b in zip(pos, pos[1:]):
+            assert a.end <= b.start, (
+                f"{a.name} ({a.start}-{a.end}) overlapt {b.name} "
+                f"({b.start}-{b.end})")
+
+
+def test_primers_komen_overeen_met_de_sequentie():
+    for s in SETS:
+        assert s.f3.seq == SEQ[s.f3.start:s.f3.end]
+        assert s.f2.seq == SEQ[s.f2.start:s.f2.end]
+        assert s.b1.seq == SEQ[s.b1.start:s.b1.end]
+        assert s.f1.seq == revcomp(SEQ[s.f1.start:s.f1.end])
+        assert s.b2.seq == revcomp(SEQ[s.b2.start:s.b2.end])
+        assert s.b3.seq == revcomp(SEQ[s.b3.start:s.b3.end])
+        # FIP = F1c + F2, BIP = B1c + B2
+        assert s.fip == revcomp(SEQ[s.f1.start:s.f1.end]) + SEQ[s.f2.start:s.f2.end]
+        assert s.bip == SEQ[s.b1.start:s.b1.end] + revcomp(SEQ[s.b2.start:s.b2.end])
+
+
+def test_loop_primers_orientatie_en_ligging():
+    for s in SETS:
+        if s.lf:
+            lo, hi = s.loop_f_region
+            assert lo <= s.lf.start < s.lf.end <= hi
+            assert s.lf.seq == revcomp(SEQ[s.lf.start:s.lf.end])
+            assert s.lf.strand == "-"
+        if s.lb:
+            lo, hi = s.loop_b_region
+            assert lo <= s.lb.start < s.lb.end <= hi
+            assert s.lb.seq == SEQ[s.lb.start:s.lb.end]
+            assert s.lb.strand == "+"
+
+
+def test_afstanden_binnen_instellingen():
+    st = LampSettings()
+    for s in SETS:
+        d_f = s.f1.end - s.f2.start
+        d_b = s.b2.end - s.b1.start
+        assert st.f2_to_f1[0] <= d_f <= st.f2_to_f1[1], d_f
+        assert st.f2_to_f1[0] <= d_b <= st.f2_to_f1[1], d_b
+        amp = s.b2.end - s.f2.start
+        assert st.amplicon[0] <= amp <= st.amplicon[1], amp
+        assert s.b3.end - s.f3.start <= st.max_f3_b3
+
+
+def test_crrna_pam_en_ligging():
+    st = cr.Settings()
+    for s in SETS:
+        assert s.crispr, "set zonder crRNA-kandidaat werd toch geretourneerd"
+        for site in s.crispr:
+            block = SEQ[site.start:site.end]
+            if site.strand == "-":
+                block = revcomp(block)
+            assert block == site.pam + site.protospacer, (
+                f"PAM+protospacer klopt niet met de sequentie: {block}")
+            assert cr._match_pam(site.pam, st.pam), site.pam
+            assert site.spacer_rna == site.protospacer.replace("T", "U")
+
+            # ligt de plek in de regio die hij claimt?
+            region = {"core": s.core,
+                      "loopF": s.loop_f_region,
+                      "loopB": s.loop_b_region}[site.region]
+            assert region[0] <= site.start < site.end <= region[1], (
+                f"{site.region}: {site.start}-{site.end} valt buiten {region}")
+
+
+def test_core_site_raakt_geen_enkele_primer():
+    for s in SETS:
+        for site in s.crispr:
+            if site.region != "core":
+                continue
+            for o in s.oligos():
+                assert site.end <= o.start or site.start >= o.end, (
+                    f"crRNA overlapt {o.name}")
+
+
+def test_core_conflict_wordt_gemeld():
+    for s in SETS:
+        for site in s.crispr:
+            if site.region == "core":
+                assert site.conflict == ""
+            elif site.region == "loopF" and s.lf is not None:
+                assert site.conflict == "LF"
+            elif site.region == "loopB" and s.lb is not None:
+                assert site.conflict == "LB"
+
+
+def test_cas9_preset_pam_aan_de_3_kant():
+    st = cr.Settings.for_enzyme("spcas9")
+    sites = cr.find_sites(SEQ[:300], st)
+    assert sites
+    for site in sites[:20]:
+        assert site.pam.endswith("GG")
+        block = SEQ[:300][site.start:site.end]
+        if site.strand == "-":
+            block = revcomp(block)
+        assert block == site.protospacer + site.pam
+        assert len(site.protospacer) == 20
+
+
+def test_nttn_is_ruimer_dan_tttv():
+    nttn = cr.find_sites(SEQ[:400], cr.Settings.for_enzyme("cas12a-nttn"))
+    tttv = cr.find_sites(SEQ[:400], cr.Settings.for_enzyme("cas12a-tttv"))
+    assert len(nttn) > len(tttv)
+    for site in tttv:
+        assert site.pam.startswith("TTT") and site.pam[3] in "ACG"
+
+
+if __name__ == "__main__":
+    fails = 0
+    for name, fn in sorted(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            try:
+                fn()
+                print(f"  ok    {name}")
+            except AssertionError as exc:
+                fails += 1
+                print(f"  FAIL  {name}: {exc}")
+    print(f"\n{'alle tests ok' if not fails else str(fails) + ' test(s) gefaald'}")
+    sys.exit(1 if fails else 0)

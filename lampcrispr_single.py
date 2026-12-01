@@ -1,0 +1,1324 @@
+#!/usr/bin/env python3
+"""lampcrispr 0.1.0 - LAMP-primerdesign met een CRISPR-crRNA-plek.
+
+Eén bestand, geen dependencies, Python 3.10+.
+
+    python3 lampcrispr_single.py target.fasta --top 3
+    python3 lampcrispr_single.py --seq ACGT... --enzyme lbcas12a
+    python3 lampcrispr_single.py target.fasta --json
+
+Automatisch samengevoegd uit de losse modules door build_single.py.
+De klasse Settings uit design.py heet hier LampSettings, die uit crispr.py
+CrisprSettings.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from dataclasses import asdict, dataclass, field, replace
+from functools import lru_cache
+
+R = 1.9872  # cal/(mol*K)
+
+
+# ======================================================================
+# thermo.py
+# Thermodynamica voor oligo's: nearest-neighbour Tm, GC, 3'-eind stabiliteit.
+#
+# Parameters: SantaLucia (1998) "unified" nearest-neighbour set.
+# Zoutcorrectie: SantaLucia & Hicks (2004), entropie-gebaseerd.
+# ======================================================================
+
+
+
+
+
+# dinucleotide -> (dH kcal/mol, dS cal/(mol*K))
+NN = {
+    "AA": (-7.9, -22.2), "TT": (-7.9, -22.2),
+    "AT": (-7.2, -20.4),
+    "TA": (-7.2, -21.3),
+    "CA": (-8.5, -22.7), "TG": (-8.5, -22.7),
+    "GT": (-8.4, -22.4), "AC": (-8.4, -22.4),
+    "CT": (-7.8, -21.0), "AG": (-7.8, -21.0),
+    "GA": (-8.2, -22.2), "TC": (-8.2, -22.2),
+    "CG": (-10.6, -27.2),
+    "GC": (-9.8, -24.4),
+    "GG": (-8.0, -19.9), "CC": (-8.0, -19.9),
+}
+
+# dinucleotide -> dG37 (kcal/mol)
+NN_DG = {
+    "AA": -1.00, "TT": -1.00,
+    "AT": -0.88,
+    "TA": -0.58,
+    "CA": -1.45, "TG": -1.45,
+    "GT": -1.44, "AC": -1.44,
+    "CT": -1.28, "AG": -1.28,
+    "GA": -1.30, "TC": -1.30,
+    "CG": -2.17,
+    "GC": -2.24,
+    "GG": -1.84, "CC": -1.84,
+}
+
+INIT_GC = (0.1, -2.8)   # initiatie met terminale G/C
+INIT_AT = (2.3, 4.1)    # initiatie met terminale A/T
+
+COMPLEMENT = str.maketrans("ACGTUNRYSWKMBDHVacgtunryswkmbdhv",
+                           "TGCAANYRSWMKVHDBtgcaanyrswmkvhdb")
+
+
+def revcomp(seq: str) -> str:
+    return seq.translate(COMPLEMENT)[::-1]
+
+
+@lru_cache(maxsize=1 << 18)
+def gc_percent(seq: str) -> float:
+    seq = seq.upper()
+    if not seq:
+        return 0.0
+    return 100.0 * sum(1 for b in seq if b in "GC") / len(seq)
+
+
+@lru_cache(maxsize=1 << 18)
+def enthalpy_entropy(seq: str) -> tuple[float, float]:
+    seq = seq.upper()
+    dh = ds = 0.0
+    for i in range(len(seq) - 1):
+        pair = seq[i:i + 2]
+        if pair not in NN:  # degeneratie / N -> negeer stack
+            continue
+        h, s = NN[pair]
+        dh += h
+        ds += s
+    for terminal in (seq[0], seq[-1]):
+        h, s = INIT_GC if terminal in "GC" else INIT_AT
+        dh += h
+        ds += s
+    return dh, ds
+
+
+@lru_cache(maxsize=1 << 18)
+def tm(seq: str, dnac_nM: float = 250.0, na_mM: float = 50.0,
+       mg_mM: float = 0.0, dntp_mM: float = 0.0) -> float:
+    """Smelttemperatuur (°C) volgens nearest-neighbour.
+
+    Mg2+ wordt via de gangbare vuistregel omgerekend naar een
+    monovalent equivalent: [Na+]eq = [Na+] + 120*sqrt([Mg2+] - [dNTP]).
+    """
+    seq = seq.upper()
+    if len(seq) < 2:
+        return float("nan")
+    dh, ds = enthalpy_entropy(seq)
+
+    na_eq = na_mM
+    free_mg = max(mg_mM - dntp_mM, 0.0)
+    if free_mg > 0:
+        na_eq += 120.0 * math.sqrt(free_mg)
+    na = max(na_eq, 1e-3) / 1000.0  # mol/L
+
+    ds_corr = ds + 0.368 * (len(seq) - 1) * math.log(na)
+    ct = dnac_nM * 1e-9
+    return (dh * 1000.0) / (ds_corr + R * math.log(ct)) - 273.15
+
+
+def dg_end(seq: str, n: int = 5, three_prime: bool = True) -> float:
+    """dG37 (kcal/mol) van de laatste n nt aan het 3'- of 5'-eind.
+
+    Som van de nearest-neighbour stacks, zonder initiatietermen.
+    Primer Explorer-conventie: moet <= -4 kcal/mol zijn (stabiel eind).
+    """
+    seq = seq.upper()
+    sub = seq[-n:] if three_prime else seq[:n]
+    return sum(NN_DG.get(sub[i:i + 2], 0.0) for i in range(len(sub) - 1))
+
+
+@lru_cache(maxsize=1 << 18)
+def max_homopolymer(seq: str) -> int:
+    best = run = 1
+    for i in range(1, len(seq)):
+        run = run + 1 if seq[i] == seq[i - 1] else 1
+        best = max(best, run)
+    return best if seq else 0
+
+
+@lru_cache(maxsize=1 << 17)
+def max_self_complement(seq: str, min_len: int = 4) -> int:
+    """Langste zelf-complementaire match (ruwe hairpin/dimer-indicator)."""
+    rc = revcomp(seq)
+    n = len(seq)
+    best = 0
+    # langste gemeenschappelijke substring van seq en zijn revcomp
+    prev = [0] * (n + 1)
+    for i in range(1, n + 1):
+        cur = [0] * (n + 1)
+        for j in range(1, n + 1):
+            if seq[i - 1] == rc[j - 1]:
+                cur[j] = prev[j - 1] + 1
+                if cur[j] > best:
+                    best = cur[j]
+        prev = cur
+    return best if best >= min_len else 0
+
+
+# ======================================================================
+# design.py
+# LAMP-primerdesign (F3, F2/F1c -> FIP, B1c/B2 -> BIP, B3, LF, LB).
+#
+# Coordinaten zijn altijd half-open [start, end) op de plus-streng van het
+# ingevoerde target. Regio-ordening op de plus-streng:
+#
+#     F3 ---- F2 --(LF)-- F1 ==core== B1 --(LB)-- B2 ---- B3
+#
+# Primers:
+#     F3  = plus[F3]
+#     FIP = revcomp(plus[F1]) + plus[F2]        (= F1c + F2)
+#     BIP = plus[B1] + revcomp(plus[B2])        (= B1c + B2)
+#     B3  = revcomp(plus[B3])
+#     LF  = revcomp(plus[F2.end : F1.start])    (subwindow)
+#     LB  = plus[B1.end : B2.start]             (subwindow)
+# ======================================================================
+
+
+
+
+
+
+# --------------------------------------------------------------------------
+# instellingen
+# --------------------------------------------------------------------------
+
+@dataclass
+class LampSettings:
+    # lengtes (min, max)
+    len_f3: tuple[int, int] = (17, 22)
+    len_f2: tuple[int, int] = (18, 22)
+    len_f1: tuple[int, int] = (18, 22)
+    len_loop: tuple[int, int] = (16, 24)
+
+    # Tm-vensters (°C)
+    tm_outer: tuple[float, float] = (58.0, 63.0)   # F3, B3
+    tm_mid: tuple[float, float] = (58.0, 63.0)     # F2, B2
+    tm_inner: tuple[float, float] = (63.0, 67.0)   # F1c, B1c
+    tm_loop: tuple[float, float] = (58.0, 68.0)    # LF, LB (ideaal)
+    tm_loop_relaxed: tuple[float, float] = (52.0, 72.0)  # nood-venster
+
+    gc: tuple[float, float] = (40.0, 65.0)
+    max_homopolymer: int = 4          # 5+ identieke basen wordt afgekeurd
+    dg_end_max: float = -3.5          # 3'-eind dG37 moet hier onder liggen
+
+    # afstanden (nt)
+    f2_to_f1: tuple[int, int] = (40, 68)      # F1.end - F2.start
+    gap_f3_f2: tuple[int, int] = (0, 25)      # F2.start - F3.end
+    amplicon: tuple[int, int] = (120, 200)    # B2.end - F2.start
+    core: tuple[int, int] = (0, 100)          # B1.start - F1.end
+    max_f3_b3: int = 300                      # B3.end - F3.start
+
+    # condities voor Tm-berekening
+    dnac_nM: float = 250.0
+    na_mM: float = 50.0
+    mg_mM: float = 0.0
+    dntp_mM: float = 0.0
+
+    # zoekruimte-limieten
+    max_half_sets: int = 1500
+    per_anchor: int = 25
+    per_pos: int = 8                  # lengtevarianten per ankerpositie
+    max_sets: int = 200
+    loop_penalty: float = 6.0         # straf per ontbrekende loop-primer
+    want_loops: int = 2               # 2 = LF en LB gewenst, 1 = minstens een, 0 = optioneel
+
+    def tm_of(self, seq: str) -> float:
+        return tm(seq, self.dnac_nM, self.na_mM, self.mg_mM, self.dntp_mM)
+
+
+# --------------------------------------------------------------------------
+# oligo-kandidaten
+# --------------------------------------------------------------------------
+
+@dataclass
+class Oligo:
+    name: str
+    start: int           # plus-streng coordinaat
+    end: int
+    strand: str          # '+' = primer is gelijk aan plus-streng, '-' = revcomp
+    seq: str             # de primer zelf, 5'->3'
+    tm: float
+    gc: float
+    dg3: float
+    penalty: float = 0.0
+    relaxed: bool = False   # buiten het ideale Tm/GC-venster gevonden
+
+    @property
+    def length(self) -> int:
+        return self.end - self.start
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d["length"] = self.length
+        return d
+
+
+def _candidates(seq: str, name: str, strand: str, lengths: tuple[int, int],
+                tm_window: tuple[float, float], st: LampSettings,
+                lo: int = 0, hi: int | None = None) -> list[Oligo]:
+    hi = len(seq) if hi is None else hi
+    tm_lo, tm_hi = tm_window
+    tm_opt = (tm_lo + tm_hi) / 2
+    gc_lo, gc_hi = st.gc
+    out: list[Oligo] = []
+    for length in range(lengths[0], lengths[1] + 1):
+        for start in range(lo, hi - length + 1):
+            region = seq[start:start + length]
+            if "N" in region:
+                continue
+            primer = region if strand == "+" else revcomp(region)
+            gc = gc_percent(primer)
+            if not (gc_lo <= gc <= gc_hi):
+                continue
+            if max_homopolymer(primer) > st.max_homopolymer:
+                continue
+            t = st.tm_of(primer)
+            if not (tm_lo <= t <= tm_hi):
+                continue
+            dg3 = dg_end(primer, 5, three_prime=True)
+            if dg3 > st.dg_end_max:
+                continue
+            pen = abs(t - tm_opt) * 1.0 + abs(gc - 50.0) * 0.05
+            sc = max_self_complement(primer, 5)
+            if sc:
+                pen += (sc - 4) * 0.8
+            out.append(Oligo(name, start, start + length, strand, primer,
+                             round(t, 2), round(gc, 1), round(dg3, 2),
+                             round(pen, 3)))
+    return out
+
+
+# --------------------------------------------------------------------------
+# halve sets (F-kant en B-kant)
+# --------------------------------------------------------------------------
+
+@dataclass
+class HalfSet:
+    outer: Oligo   # F3 of B3
+    mid: Oligo     # F2 of B2
+    inner: Oligo   # F1 of B1
+    penalty: float
+
+
+def _best_per_anchor(cands: list[Oligo], key, keep: int) -> dict[int, list[Oligo]]:
+    """Groepeer kandidaten per ankerpositie en houd de beste `keep` over."""
+    byk: dict[int, list[Oligo]] = {}
+    for o in cands:
+        byk.setdefault(key(o), []).append(o)
+    for lst in byk.values():
+        lst.sort(key=lambda o: o.penalty)
+        del lst[keep:]
+    return byk
+
+
+def _outer_lookup(byk: dict[int, list[Oligo]], anchors: range,
+                  gap: tuple[int, int], forward: bool) -> dict[int, Oligo]:
+    """Beste buitenste primer (F3/B3) per positie van de middenprimer.
+
+    F3/B3 hangt alleen van de gap-eis af, dus de beste keuze per anker kan
+    vooraf worden bepaald in plaats van in de binnenste lus.
+    """
+    g_lo, g_hi = gap
+    out: dict[int, Oligo] = {}
+    for anchor in anchors:
+        best: Oligo | None = None
+        rng = (range(anchor - g_hi, anchor - g_lo + 1) if forward
+               else range(anchor + g_lo, anchor + g_hi + 1))
+        for pos in rng:
+            for o in byk.get(pos, ()):
+                gap_len = (anchor - pos) if forward else (pos - anchor)
+                pen = o.penalty + max(0, gap_len - 20) * 0.02
+                if best is None or pen < best.penalty:
+                    best = Oligo(o.name, o.start, o.end, o.strand, o.seq,
+                                 o.tm, o.gc, o.dg3, round(pen, 3))
+        if best is not None:
+            out[anchor] = best
+    return out
+
+
+def _cap_halves(out: dict[int, list[HalfSet]], limit: int) -> dict[int, list[HalfSet]]:
+    """Houd de globaal beste `limit` halve sets over.
+
+    Bij lage reactietemperaturen slagen veel meer primers voor het Tm-venster,
+    waardoor het aantal combinaties in de join ontploft. Deze bovengrens houdt
+    de rekentijd vlak; de weggegooide helften zijn de slechtst scorende.
+    """
+    total = sum(len(v) for v in out.values())
+    if total <= limit:
+        return out
+    flat = [(h.penalty, k, i)
+            for k, lst in out.items() for i, h in enumerate(lst)]
+    flat.sort()
+    keep = {(k, i) for _, k, i in flat[:limit]}
+    new: dict[int, list[HalfSet]] = {}
+    for k, lst in out.items():          # oorspronkelijke volgorde bewaren
+        sub = [h for i, h in enumerate(lst) if (k, i) in keep]
+        if sub:
+            new[k] = sub
+    return new
+
+
+def _build_f_half(seq: str, st: LampSettings) -> dict[int, list[HalfSet]]:
+    keep = st.per_pos
+    f1_by_end = _best_per_anchor(
+        _candidates(seq, "F1", "-", st.len_f1, st.tm_inner, st),
+        lambda o: o.end, keep)
+    f2_by_start = _best_per_anchor(
+        _candidates(seq, "F2", "+", st.len_f2, st.tm_mid, st),
+        lambda o: o.start, keep)
+    f3_by_end = _best_per_anchor(
+        _candidates(seq, "F3", "+", st.len_f3, st.tm_outer, st),
+        lambda o: o.end, keep)
+    f3_best = _outer_lookup(f3_by_end, range(0, len(seq) + 1),
+                            st.gap_f3_f2, forward=True)
+
+    d_lo, d_hi = st.f2_to_f1
+    loop_min = st.len_loop[0]
+    out: dict[int, list[HalfSet]] = {}
+    for e1, f1_list in f1_by_end.items():
+        for s2 in range(e1 - d_hi, e1 - d_lo + 1):
+            f3 = f3_best.get(s2)
+            if f3 is None:
+                continue
+            for f2 in f2_by_start.get(s2, ()):
+                for f1 in f1_list:
+                    if f2.end > f1.start:
+                        continue
+                    loop_room = f1.start - f2.end
+                    pen = (f1.penalty + f2.penalty + f3.penalty
+                           + max(0, loop_min - loop_room) * 1.00)
+                    out.setdefault(s2, []).append(
+                        HalfSet(f3, f2, f1, round(pen, 3)))
+    for lst in out.values():
+        lst.sort(key=lambda h: h.penalty)
+        del lst[st.per_anchor:]
+    return _cap_halves(out, st.max_half_sets)
+
+
+def _build_b_half(seq: str, st: LampSettings) -> dict[int, list[HalfSet]]:
+    keep = st.per_pos
+    b1_by_start = _best_per_anchor(
+        _candidates(seq, "B1", "+", st.len_f1, st.tm_inner, st),
+        lambda o: o.start, keep)
+    b2_by_end = _best_per_anchor(
+        _candidates(seq, "B2", "-", st.len_f2, st.tm_mid, st),
+        lambda o: o.end, keep)
+    b3_by_start = _best_per_anchor(
+        _candidates(seq, "B3", "-", st.len_f3, st.tm_outer, st),
+        lambda o: o.start, keep)
+    b3_best = _outer_lookup(b3_by_start, range(0, len(seq) + 1),
+                            st.gap_f3_f2, forward=False)
+
+    d_lo, d_hi = st.f2_to_f1
+    loop_min = st.len_loop[0]
+    out: dict[int, list[HalfSet]] = {}
+    for s1, b1_list in b1_by_start.items():
+        for e2 in range(s1 + d_lo, s1 + d_hi + 1):
+            b3 = b3_best.get(e2)
+            if b3 is None:
+                continue
+            for b2 in b2_by_end.get(e2, ()):
+                for b1 in b1_list:
+                    if b2.start < b1.end:
+                        continue
+                    loop_room = b2.start - b1.end
+                    pen = (b1.penalty + b2.penalty + b3.penalty
+                           + max(0, loop_min - loop_room) * 1.00)
+                    out.setdefault(e2, []).append(
+                        HalfSet(b3, b2, b1, round(pen, 3)))
+    for lst in out.values():
+        lst.sort(key=lambda h: h.penalty)
+        del lst[st.per_anchor:]
+    return _cap_halves(out, st.max_half_sets)
+
+
+# --------------------------------------------------------------------------
+# loop-primers
+# --------------------------------------------------------------------------
+
+def _best_loop(seq: str, lo: int, hi: int, name: str, strand: str,
+               st: LampSettings, cache: dict | None = None) -> Oligo | None:
+    """Beste loop-primer binnen [lo, hi).
+
+    De loop-regio heeft een vaste lengte, dus hier valt weinig te kiezen:
+    lukt het ideale Tm-venster niet, dan wordt een ruimer venster gebruikt en
+    het resultaat gemarkeerd met relaxed=True.
+    """
+    if cache is not None:
+        key = (lo, hi, name, strand)
+        if key not in cache:
+            cache[key] = _best_loop(seq, lo, hi, name, strand, st, None)
+        return cache[key]
+
+    if hi - lo < st.len_loop[0]:
+        return None
+    cands = _candidates(seq, name, strand, st.len_loop, st.tm_loop, st, lo, hi)
+    if cands:
+        cands.sort(key=lambda o: o.penalty)
+        return cands[0]
+
+    relaxed = LampSettings(**{**st.__dict__, "gc": (25.0, 75.0),
+                          "dg_end_max": -2.0, "max_homopolymer": 5})
+    cands = _candidates(seq, name, strand, st.len_loop,
+                        st.tm_loop_relaxed, relaxed, lo, hi)
+    if not cands:
+        return None
+    cands.sort(key=lambda o: o.penalty)
+    best = cands[0]
+    best.relaxed = True
+    best.penalty = round(best.penalty + 1.0, 3)
+    return best
+
+
+# --------------------------------------------------------------------------
+# complete set
+# --------------------------------------------------------------------------
+
+@dataclass
+class LampSet:
+    f3: Oligo
+    f2: Oligo
+    f1: Oligo
+    b1: Oligo
+    b2: Oligo
+    b3: Oligo
+    lf: Oligo | None
+    lb: Oligo | None
+    penalty: float
+    crispr: list = field(default_factory=list)
+    crispr_best: object | None = None
+
+    # ---- afgeleide primers -------------------------------------------
+    @property
+    def fip(self) -> str:
+        return self.f1.seq + self.f2.seq      # F1c + F2
+
+    @property
+    def bip(self) -> str:
+        return self.b1.seq + self.b2.seq      # B1c + B2
+
+    @property
+    def amplicon(self) -> tuple[int, int]:
+        return (self.f3.start, self.b3.end)
+
+    @property
+    def core(self) -> tuple[int, int]:
+        return (self.f1.end, self.b1.start)
+
+    @property
+    def loop_f_region(self) -> tuple[int, int]:
+        return (self.f2.end, self.f1.start)
+
+    @property
+    def loop_b_region(self) -> tuple[int, int]:
+        return (self.b1.end, self.b2.start)
+
+    def oligos(self) -> list[Oligo]:
+        out = [self.f3, self.f2, self.f1, self.b1, self.b2, self.b3]
+        if self.lf:
+            out.append(self.lf)
+        if self.lb:
+            out.append(self.lb)
+        return out
+
+
+def design(seq: str, st: LampSettings | None = None) -> list[LampSet]:
+    st = st or LampSettings()
+    seq = seq.upper()
+    loop_cache: dict = {}
+    f_half = _build_f_half(seq, st)
+    b_half = _build_b_half(seq, st)
+    if not f_half or not b_half:
+        return []
+
+    a_lo, a_hi = st.amplicon
+    c_lo, c_hi = st.core
+    sets: list[LampSet] = []
+
+    for e2b, b_list in b_half.items():
+        for s2f in range(e2b - a_hi, e2b - a_lo + 1):
+            f_list = f_half.get(s2f)
+            if not f_list:
+                continue
+            for b in b_list:
+                for f in f_list:
+                    core_len = b.inner.start - f.inner.end
+                    if not (c_lo <= core_len <= c_hi):
+                        continue
+                    if b.outer.end - f.outer.start > st.max_f3_b3:
+                        continue
+                    lf = _best_loop(seq, f.mid.end, f.inner.start, "LF", "-",
+                                    st, loop_cache)
+                    lb = _best_loop(seq, b.inner.end, b.mid.start, "LB", "+",
+                                    st, loop_cache)
+                    pen = f.penalty + b.penalty
+                    n_loops = (lf is not None) + (lb is not None)
+                    if n_loops < st.want_loops:
+                        pen += st.loop_penalty * (st.want_loops - n_loops)
+                    sets.append(LampSet(f.outer, f.mid, f.inner,
+                                        b.inner, b.mid, b.outer,
+                                        lf, lb, round(pen, 3)))
+
+    sets.sort(key=lambda s: s.penalty)
+    return _diversify(sets, st.max_sets)
+
+
+def _anchors(s: LampSet) -> tuple[int, ...]:
+    return (s.f3.start, s.f2.start, s.f1.end, s.b1.start, s.b2.end, s.b3.end)
+
+
+def _diversify(sets: list[LampSet], limit: int, min_shift: int = 5,
+               min_diff: int = 3) -> list[LampSet]:
+    """Houd alleen sets over die op >=min_diff ankers echt verschillen."""
+    kept: list[LampSet] = []
+    for s in sets:
+        key = _anchors(s)
+        too_close = False
+        for k in kept:
+            diff = sum(1 for a, b in zip(key, _anchors(k))
+                       if abs(a - b) >= min_shift)
+            if diff < min_diff:
+                too_close = True
+                break
+        if too_close:
+            continue
+        kept.append(s)
+        if len(kept) >= limit:
+            break
+    return kept
+
+
+# ======================================================================
+# crispr.py
+# crRNA/protospacer-zoeker met IUPAC-PAM, voor Cas12a-achtige enzymen.
+#
+# Cas12a: 5'-PAM-protospacer-3'  (PAM links van de spacer)
+# Cas9  : 5'-protospacer-PAM-3'  (PAM rechts van de spacer)
+# ======================================================================
+
+
+
+
+
+IUPAC = {
+    "A": "A", "C": "C", "G": "G", "T": "T", "U": "T",
+    "R": "AG", "Y": "CT", "S": "CG", "W": "AT", "K": "GT", "M": "AC",
+    "B": "CGT", "D": "AGT", "H": "ACT", "V": "ACG", "N": "ACGT",
+}
+
+SC_LB = "AAUUUCUACUAAGUGUAGAU"   # LbCas12a crRNA-repeat
+SC_AS = "AAUUUCUACUAAGUUUAGAU"   # AsCas12a crRNA-repeat
+
+# Enzympresets. temp_max = hoogste temperatuur waarbij het enzym nog actief
+# is; None betekent: niet thermostabiel, dus geen one-pot met LAMP.
+ENZYMES = {
+    # --- Cas12a: PAM 5' van de protospacer, korte crRNA-repeat ---
+    "cas12a-nttn": {
+        "pam": "NTTN", "side": 5, "spacer": (20, 23), "scaffold": SC_LB,
+        "label": "Cas12a, ruime PAM (NTTN)", "temp_max": None,
+        "note": "Ruime PAM-variant (o.a. enAsCas12a). Cas12a is niet "
+                "thermostabiel: gebruik een twee-staps protocol (eerst LAMP, "
+                "daarna de Cas-reactie bij 37 C).",
+    },
+    "cas12a-tttv": {
+        "pam": "TTTV", "side": 5, "spacer": (20, 23), "scaffold": SC_LB,
+        "label": "Cas12a, strikte PAM (TTTV)", "temp_max": None,
+        "note": "Klassieke Cas12a-PAM. Niet thermostabiel: twee-staps "
+                "protocol.",
+    },
+    "lbcas12a": {
+        "pam": "TTTV", "side": 5, "spacer": (20, 23), "scaffold": SC_LB,
+        "label": "LbCas12a (TTTV)", "temp_max": None,
+        "note": "Lachnospiraceae bacterium ND2006. Niet thermostabiel: "
+                "twee-staps protocol.",
+    },
+    "ascas12a": {
+        "pam": "TTTV", "side": 5, "spacer": (20, 23), "scaffold": SC_AS,
+        "label": "AsCas12a (TTTV)", "temp_max": None,
+        "note": "Acidaminococcus sp. BV3L6. Niet thermostabiel: twee-staps "
+                "protocol.",
+    },
+    # --- Cas12b: thermostabiel, geschikt voor one-pot met LAMP ---
+    "aapcas12b": {
+        "pam": "TTN", "side": 5, "spacer": (20, 20), "scaffold": None,
+        "label": "AapCas12b - Alicyclobacillus acidiphilus (TTN)",
+        "temp_max": 60.0,
+        "note": "Thermostabiel, gebruikt in STOPCovid voor one-pot RT-LAMP. "
+                "Activiteit valt weg boven ~60 C. Cas12b werkt met een lang, "
+                "enzym-specifiek sgRNA; alleen de spacer wordt hier gegeven.",
+    },
+    "aaccas12b": {
+        "pam": "TTN", "side": 5, "spacer": (20, 20), "scaffold": None,
+        "label": "AacCas12b - Alicyclobacillus acidoterrestris (TTN)",
+        "temp_max": 60.0,
+        "note": "Thermostabiel. Activiteit valt weg boven ~60 C. Werkt met "
+                "een lang, enzym-specifiek sgRNA; alleen de spacer wordt "
+                "hier gegeven.",
+    },
+    "bthcas12b": {
+        "pam": "ATTN", "side": 5, "spacer": (19, 20), "scaffold": None,
+        "label": "BthCas12b - Bacillus thermoamylovorans (ATTN)",
+        "temp_max": 60.0,
+        "note": "Strakkere PAM (ATTN). De verwerkte crRNA-spacer is 19 nt; "
+                "20 nt wordt ook gebruikt. Alleen de spacer wordt gegeven.",
+    },
+    # --- Cas9: PAM 3' van de protospacer ---
+    "spcas9": {
+        "pam": "NGG", "side": 3, "spacer": (20, 20), "scaffold": None,
+        "label": "SpCas9 (NGG)", "temp_max": None,
+        "note": "PAM ligt 3' van de protospacer. Niet thermostabiel: "
+                "twee-staps protocol.",
+    },
+}
+
+
+@dataclass
+class CrisprSettings:
+    pam: str = "NTTN"
+    pam_side: int = 5                      # 5 of 3
+    spacer_len: tuple[int, int] = (20, 23)
+    gc: tuple[float, float] = (25.0, 70.0)
+    max_homopolymer: int = 4
+    scaffold: str | None = "AAUUUCUACUAAGUGUAGAU"
+
+    @classmethod
+    def for_enzyme(cls, name: str) -> "CrisprSettings":
+        key = name.lower()
+        if key not in ENZYMES:
+            raise KeyError(f"onbekend enzym: {name}; keuze uit "
+                           f"{', '.join(sorted(ENZYMES))}")
+        e = ENZYMES[key]
+        return cls(pam=e["pam"], pam_side=e["side"],
+                   spacer_len=e["spacer"], scaffold=e["scaffold"])
+
+
+@dataclass
+class Site:
+    strand: str            # '+' of '-' t.o.v. de ingevoerde sequentie
+    start: int             # plus-coordinaat, begin van PAM+protospacer-blok
+    end: int               # plus-coordinaat, eind van het blok
+    pam: str               # PAM, 5'->3' op de eigen streng
+    protospacer: str       # protospacer (DNA), 5'->3' op de eigen streng
+    spacer_rna: str        # crRNA-spacer (RNA), = protospacer
+    gc: float
+    region: str = ""       # 'core' | 'loopF' | 'loopB' | 'overig'
+    conflict: str = ""     # welke primer je moet laten vallen
+    score: float = 0.0
+    note: str = ""
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    def crrna(self, scaffold: str | None) -> str:
+        return (scaffold or "") + self.spacer_rna
+
+
+def _match_pam(seq: str, motif: str) -> bool:
+    if len(seq) != len(motif):
+        return False
+    return all(b in IUPAC[m] for b, m in zip(seq, motif))
+
+
+def _scan_strand(seq: str, strand: str, offset_map, st: CrisprSettings) -> list[Site]:
+    out: list[Site] = []
+    plen = len(st.pam)
+    for slen in range(st.spacer_len[0], st.spacer_len[1] + 1):
+        total = plen + slen
+        for i in range(0, len(seq) - total + 1):
+            block = seq[i:i + total]
+            if "N" in block:
+                continue
+            if st.pam_side == 5:
+                pam, proto = block[:plen], block[plen:]
+            else:
+                proto, pam = block[:slen], block[slen:]
+            if not _match_pam(pam, st.pam):
+                continue
+            gc = gc_percent(proto)
+            if not (st.gc[0] <= gc <= st.gc[1]):
+                continue
+            if max_homopolymer(proto) > st.max_homopolymer:
+                continue
+            a, b = offset_map(i, i + total)
+            out.append(Site(strand, a, b, pam, proto,
+                            proto.replace("T", "U"), round(gc, 1)))
+    return out
+
+
+def find_sites(seq: str, st: CrisprSettings | None = None,
+               lo: int = 0, hi: int | None = None) -> list[Site]:
+    """Zoek PAM+protospacer op beide strengen, volledig binnen [lo, hi)."""
+    st = st or CrisprSettings()
+    seq = seq.upper()
+    hi = len(seq) if hi is None else hi
+    window = seq[lo:hi]
+    n = len(window)
+
+    plus = _scan_strand(window, "+", lambda a, b: (lo + a, lo + b), st)
+    rc = revcomp(window)
+    minus = _scan_strand(rc, "-", lambda a, b: (lo + n - b, lo + n - a), st)
+
+    sites = plus + minus
+    for s in sites:
+        s.score = round(_score(s, st), 3)
+    sites.sort(key=lambda s: -s.score)
+    return _dedupe(sites)
+
+
+def _dedupe(sites: list[Site]) -> list[Site]:
+    """Eén kandidaat per PAM-positie: dezelfde plek met een andere
+    spacerlengte is geen tweede optie."""
+    seen: set[tuple[str, int]] = set()
+    out: list[Site] = []
+    for s in sites:
+        anchor = s.start if s.strand == "+" else s.end
+        key = (s.strand, anchor)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(s)
+    return out
+
+
+def _score(s: Site, st: CrisprSettings) -> float:
+    sc = 10.0
+    sc -= abs(s.gc - 50.0) * 0.06                 # GC richting 50%
+    if st.pam_side == 5 and s.pam[1:3] == "TT":   # Cas12a
+        if s.pam.startswith("T"):
+            sc += 1.5                             # TTTN/TTT-achtig: sterkste PAM
+        if len(s.pam) >= 4 and s.pam[3] in "ACG":
+            sc += 0.5                             # ...V op positie 4
+    if s.protospacer[:1] == "T":
+        sc += 0.2
+    if "TTTT" in s.protospacer:
+        sc -= 1.0
+    sc -= max(0, max_homopolymer(s.protospacer) - 3) * 0.4
+    return sc
+
+
+# --------------------------------------------------------------------------
+# koppeling aan een LAMP-set
+# --------------------------------------------------------------------------
+
+def annotate_for_lampset(seq: str, lamp_set, st: CrisprSettings | None = None,
+                         allow_loops: bool = True) -> list[Site]:
+    """Zoek crRNA-plekken in een LAMP-amplicon, gesorteerd op bruikbaarheid.
+
+    Voorkeur 1: core-regio tussen F1c en B1c -> geen primerconflict,
+                LF en LB blijven beide bruikbaar.
+    Voorkeur 2: loopF- of loopB-regio -> die loop-primer moet weg.
+    """
+    st = st or CrisprSettings()
+    results: list[Site] = []
+
+    c_lo, c_hi = lamp_set.core
+    for s in find_sites(seq, st, c_lo, c_hi):
+        s.region = "core"
+        s.conflict = ""
+        s.score += 3.0
+        s.note = "tussen F1c en B1c; LF en LB blijven beide bruikbaar"
+        results.append(s)
+
+    if allow_loops:
+        f_lo, f_hi = lamp_set.loop_f_region
+        for s in find_sites(seq, st, f_lo, f_hi):
+            s.region = "loopF"
+            s.conflict = "LF"
+            s.note = "overlapt de LF-regio; LF-primer weglaten"
+            results.append(s)
+        b_lo, b_hi = lamp_set.loop_b_region
+        for s in find_sites(seq, st, b_lo, b_hi):
+            s.region = "loopB"
+            s.conflict = "LB"
+            s.note = "overlapt de LB-regio; LB-primer weglaten"
+            results.append(s)
+
+    # alleen echt conflicteren als die loop-primer ook bestaat
+    for s in results:
+        if s.conflict == "LF" and lamp_set.lf is None:
+            s.conflict = ""
+            s.note = "loopF-regio, maar er is geen LF-primer: geen conflict"
+            s.score += 1.0
+        elif s.conflict == "LB" and lamp_set.lb is None:
+            s.conflict = ""
+            s.note = "loopB-regio, maar er is geen LB-primer: geen conflict"
+            s.score += 1.0
+        elif s.conflict:
+            s.score -= 1.0
+        s.score = round(s.score, 3)
+
+    results.sort(key=lambda s: -s.score)
+    return results
+
+
+# ======================================================================
+# pipeline.py
+# Koppelt LAMP-design en crRNA-zoeken, en herordent sets op bruikbaarheid.
+# ======================================================================
+
+
+
+
+
+
+def effective_core_min(cr_st: CrisprSettings) -> int:
+    return len(cr_st.pam) + cr_st.spacer_len[1] + 2
+
+
+def _widen(w: tuple[float, float], d: float) -> tuple[float, float]:
+    return (w[0] - d, w[1] + d)
+
+
+RELAX_STAGES = [
+    ("strikt", {}),
+    ("GC-venster 30-70%, primers tot 25 nt",
+     dict(gc=(30.0, 70.0), len_f3=(17, 25), len_f2=(18, 25),
+          len_f1=(18, 25), len_loop=(16, 26))),
+    ("Tm-vensters +/-2 C, GC 25-75%, primers tot 28 nt, ruimer amplicon",
+     dict(gc=(25.0, 75.0), len_f3=(17, 28), len_f2=(18, 28),
+          len_f1=(18, 28), len_loop=(16, 28), f2_to_f1=(38, 72),
+          amplicon=(110, 220), tm_outer=None, tm_mid=None, tm_inner=None)),
+    ("loop-primers niet vereist, soepeler 3'-eind",
+     dict(gc=(25.0, 75.0), len_f3=(17, 28), len_f2=(18, 28),
+          len_f1=(18, 28), len_loop=(16, 28), f2_to_f1=(38, 72),
+          amplicon=(110, 220), tm_outer=None, tm_mid=None, tm_inner=None,
+          want_loops=0, dg_end_max=-2.5, max_homopolymer=5)),
+]
+
+
+def _apply_stage(base: LampSettings, over: dict) -> LampSettings:
+    kw = dict(over)
+    for field in ("tm_outer", "tm_mid", "tm_inner"):
+        if field in kw and kw[field] is None:
+            kw[field] = _widen(getattr(base, field), 2.0)
+    return replace(base, **kw)
+
+
+def run(seq: str, lamp_st: LampSettings | None = None,
+        cr_st: CrisprSettings | None = None, top: int = 5,
+        require_crrna: bool = True, prefer_core: bool = True,
+        allow_loops: bool = True, auto_relax: bool = True) -> list[LampSet]:
+    sets, _ = run_with_notes(seq, lamp_st, cr_st, top, require_crrna,
+                             prefer_core, allow_loops, auto_relax)
+    return sets
+
+
+def run_with_notes(seq: str, lamp_st: LampSettings | None = None,
+                   cr_st: CrisprSettings | None = None, top: int = 5,
+                   require_crrna: bool = True, prefer_core: bool = True,
+                   allow_loops: bool = True,
+                   auto_relax: bool = True) -> tuple[list[LampSet], list[str]]:
+    """Ontwerp sets; verruim de eisen stap voor stap als er niets te vinden is.
+
+    Nodig voor AT- of GC-rijke targets, waar het standaard GC- en Tm-venster
+    van Primer Explorer geen enkele primer toelaat.
+    """
+    base = lamp_st or LampSettings()
+    cr_st = cr_st or CrisprSettings()
+    stages = RELAX_STAGES if auto_relax else RELAX_STAGES[:1]
+    notes: list[str] = []
+    for label, over in stages:
+        st = _apply_stage(base, over) if over else base
+        sets = _run_once(seq, st, cr_st, top, require_crrna, prefer_core,
+                         allow_loops)
+        if sets:
+            if over:
+                notes.append(f"eisen verruimd om iets te vinden: {label}")
+            return sets, notes
+    return [], notes
+
+
+def _run_once(seq: str, lamp_st: LampSettings,
+              cr_st: CrisprSettings, top: int,
+              require_crrna: bool, prefer_core: bool,
+              allow_loops: bool) -> list[LampSet]:
+    cr_st = cr_st or CrisprSettings()
+
+    # Wil je het crRNA in de core (tussen F1c en B1c), dan moet die core
+    # per definitie PAM + protospacer kunnen herbergen. Anders ontwerpt het
+    # algoritme prachtige sets waar het crRNA simpelweg niet in past.
+    need = len(cr_st.pam) + cr_st.spacer_len[1] + 2
+    if prefer_core and lamp_st.core[0] < need:
+        lamp_st = replace(lamp_st,
+                          core=(need, max(lamp_st.core[1], need + 30)))
+
+    sets = design(seq, lamp_st)
+
+    scored: list[tuple[float, LampSet]] = []
+    for s in sets:
+        sites = annotate_for_lampset(seq, s, cr_st, allow_loops)
+        s.crispr = sites
+        s.crispr_best = sites[0] if sites else None
+        if require_crrna and not sites:
+            continue
+        pen = s.penalty
+        if sites:
+            best = sites[0]
+            pen -= best.score * 0.35
+            if prefer_core and best.region != "core":
+                pen += 2.0
+            # meerdere opties in de core is een plus (robuuster design)
+            n_core = sum(1 for x in sites if x.region == "core")
+            pen -= min(n_core, 5) * 0.15
+        else:
+            pen += 10.0
+        scored.append((round(pen, 3), s))
+
+    scored.sort(key=lambda t: t[0])
+    out = []
+    for pen, s in scored[:top]:
+        s.penalty = pen
+        out.append(s)
+    return out
+
+
+# ======================================================================
+# report.py
+# Tekstuele en JSON-rapportage van een LAMP+crRNA-design.
+# ======================================================================
+
+
+
+
+
+
+def _row(label: str, start: int, end: int, strand: str, seq: str,
+         tm: float | None, gc: float | None) -> str:
+    tm_s = f"{tm:5.1f}" if tm is not None else "  -  "
+    gc_s = f"{gc:5.1f}" if gc is not None else "  -  "
+    return (f"  {label:<5} {start+1:>5}-{end:<5} {strand}  {len(seq):>2}nt  "
+            f"Tm {tm_s}  GC {gc_s}%  {seq}")
+
+
+def set_to_text(s: LampSet, index: int = 1, seq_name: str = "target",
+                scaffold: str | None = None) -> str:
+    L: list[str] = []
+    L.append(f"=== LAMP-set {index}  ({seq_name})  score {s.penalty} ===")
+    a0, a1 = s.amplicon
+    L.append(f"  F3-B3 amplicon: {a0+1}-{a1} ({a1-a0} bp)   "
+             f"F2-B2: {s.b2.end - s.f2.start} bp   "
+             f"core (F1c-B1c): {s.core[1]-s.core[0]} bp")
+    L.append("")
+    L.append("  -- bindingsregio's op de plus-streng --")
+    for o in s.oligos():
+        L.append(_row(o.name, o.start, o.end, o.strand, o.seq, o.tm, o.gc))
+    L.append("")
+    L.append("  -- te bestellen oligo's --")
+    L.append(f"  F3   {s.f3.seq}")
+    L.append(f"  B3   {s.b3.seq}")
+    L.append(f"  FIP  {s.fip}   (F1c[{len(s.f1.seq)}] + F2[{len(s.f2.seq)}])")
+    L.append(f"  BIP  {s.bip}   (B1c[{len(s.b1.seq)}] + B2[{len(s.b2.seq)}])")
+    for lp, nm in ((s.lf, "LF"), (s.lb, "LB")):
+        if lp is None:
+            L.append(f"  {nm}   -- geen geschikte {nm} (loop-regio te klein of "
+                     f"ongunstig) --")
+        else:
+            flag = "   ! Tm buiten ideaal venster" if lp.relaxed else ""
+            L.append(f"  {nm}   {lp.seq}{flag}")
+    L.append("")
+    L.append(_map(s))
+    L.append("")
+    L.append("  -- crRNA-kandidaten --")
+    if not s.crispr:
+        L.append("  geen PAM-plek gevonden in core/loop-regio's")
+    for i, site in enumerate(s.crispr[:5], 1):
+        L.append(f"  [{i}] {site.region:<6} streng {site.strand}  "
+                 f"{site.start+1}-{site.end}  score {site.score}")
+        L.append(f"      PAM {site.pam} + protospacer {site.protospacer} "
+                 f"(GC {site.gc}%)")
+        L.append(f"      crRNA-spacer 5'-{site.spacer_rna}-3'")
+        if scaffold:
+            L.append(f"      volledig crRNA 5'-{scaffold}{site.spacer_rna}-3'")
+        if site.conflict:
+            L.append(f"      ! conflict: laat primer {site.conflict} weg")
+        if site.note:
+            L.append(f"      {site.note}")
+    return "\n".join(L)
+
+
+def _map(s: LampSet, width: int = 72) -> str:
+    a0, a1 = s.amplicon
+    span = a1 - a0
+    line = ["-"] * width
+
+    def put(start: int, end: int, ch: str):
+        i = int((start - a0) / span * width)
+        j = max(i + 1, int((end - a0) / span * width))
+        for k in range(i, min(j, width)):
+            line[k] = ch
+
+    put(s.f3.start, s.f3.end, "3")
+    put(s.f2.start, s.f2.end, "2")
+    put(s.f1.start, s.f1.end, "1")
+    put(s.b1.start, s.b1.end, "1")
+    put(s.b2.start, s.b2.end, "2")
+    put(s.b3.start, s.b3.end, "3")
+    if s.lf:
+        put(s.lf.start, s.lf.end, "f")
+    if s.lb:
+        put(s.lb.start, s.lb.end, "b")
+    best = s.crispr_best
+    if best:
+        put(best.start, best.end, "C")
+    legend = ("  3=F3/B3  2=F2/B2  1=F1c/B1c  f=LF  b=LB  C=crRNA-target  "
+              "-=vrij")
+    return "  " + "".join(line) + "\n" + legend
+
+
+def to_json(sets: list[LampSet], seq_name: str = "target") -> str:
+    out = []
+    for i, s in enumerate(sets, 1):
+        out.append({
+            "rank": i,
+            "target": seq_name,
+            "score": s.penalty,
+            "amplicon": {"start": s.amplicon[0] + 1, "end": s.amplicon[1],
+                         "length": s.amplicon[1] - s.amplicon[0]},
+            "core": {"start": s.core[0] + 1, "end": s.core[1],
+                     "length": s.core[1] - s.core[0]},
+            "coordinates": "1-based, inclusief begin en eind",
+            "regions": [{**o.to_dict(), "start": o.start + 1}
+                        for o in s.oligos()],
+            "primers": {
+                "F3": s.f3.seq, "B3": s.b3.seq,
+                "FIP": s.fip, "BIP": s.bip,
+                "LF": s.lf.seq if s.lf else None,
+                "LB": s.lb.seq if s.lb else None,
+            },
+            "crispr": [{**x.to_dict(), "start": x.start + 1}
+                       for x in s.crispr[:10]],
+        })
+    return json.dumps(out, indent=2)
+
+
+# ======================================================================
+# cli.py
+# Command line interface: lampcrispr.
+# ======================================================================
+
+
+
+
+
+
+def read_fasta(path: str) -> list[tuple[str, str]]:
+    recs: list[tuple[str, list[str]]] = []
+    with open(path) as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                recs.append((line[1:].split()[0] or "seq", []))
+            else:
+                if not recs:
+                    recs.append(("seq", []))
+                recs[-1][1].append(line)
+    return [(n, "".join(p).upper().replace(" ", "")) for n, p in recs]
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="lampcrispr",
+        description="Ontwerpt LAMP-primersets en zoekt een crRNA-plek "
+                    "(PAM) tussen de primers.")
+    p.add_argument("input", nargs="?",
+                   help="FASTA-bestand; weglaten = sequentie via --seq of stdin")
+    p.add_argument("--seq", help="sequentie direct op de command line")
+    p.add_argument("--top", type=int, default=3, help="aantal sets (default 3)")
+    p.add_argument("--json", action="store_true", help="JSON-uitvoer")
+
+    g = p.add_argument_group("CRISPR")
+    g.add_argument("--enzyme", default=None,
+                   help="preset: " + ", ".join(sorted(ENZYMES)))
+    g.add_argument("--pam", default=None, help="PAM-motief in IUPAC (bv. NTTN)")
+    g.add_argument("--pam-side", type=int, choices=(5, 3), default=None,
+                   help="PAM 5' (Cas12a) of 3' (Cas9) van de protospacer")
+    g.add_argument("--spacer-len", default=None, metavar="MIN,MAX",
+                   help="lengte protospacer, bv. 20,23")
+    g.add_argument("--scaffold", default=None,
+                   help="crRNA repeat/handle (RNA) die voor de spacer wordt "
+                        "gezet; 'none' om niets te tonen")
+    g.add_argument("--no-loops", action="store_true",
+                   help="crRNA alleen in de core-regio toestaan")
+    g.add_argument("--no-core-pref", action="store_true",
+                   help="crRNA niet per se in de core; core-regio niet "
+                        "vergroten (dan is meestal maar 1 loop-primer bruikbaar)")
+    g.add_argument("--allow-no-crrna", action="store_true",
+                   help="ook sets tonen zonder crRNA-plek")
+
+    g = p.add_argument_group("LAMP")
+    g.add_argument("--reaction-temp", type=float, default=None, metavar="C",
+                   help="reactietemperatuur van de LAMP in graden C "
+                        "(standaard 65); de Tm-vensters schuiven even veel "
+                        "mee, losse --tm-* gaan daar overheen")
+    g.add_argument("--amplicon", default=None, metavar="MIN,MAX",
+                   help="F2-B2 afstand (default 120,200)")
+    g.add_argument("--core", default=None, metavar="MIN,MAX",
+                   help="F1c-B1c afstand (default 0,100); zet bv. 35,100 om "
+                        "ruimte voor een crRNA in de core te forceren")
+    g.add_argument("--tm-inner", default=None, metavar="MIN,MAX",
+                   help="Tm-venster F1c/B1c (default 63,67)")
+    g.add_argument("--tm-mid", default=None, metavar="MIN,MAX",
+                   help="Tm-venster F2/B2 (default 58,63)")
+    g.add_argument("--tm-outer", default=None, metavar="MIN,MAX",
+                   help="Tm-venster F3/B3 (default 58,63)")
+    g.add_argument("--gc", default=None, metavar="MIN,MAX",
+                   help="GC%% van de primers (default 40,65)")
+    g.add_argument("--no-relax", action="store_true",
+                   help="eisen niet automatisch verruimen als er niets "
+                        "gevonden wordt")
+    g.add_argument("--want-loops", type=int, choices=(0, 1, 2), default=None,
+                   help="hoeveel loop-primers je wilt (default 2)")
+    g.add_argument("--na", type=float, default=None, help="[Na+] in mM (50)")
+    g.add_argument("--mg", type=float, default=None, help="[Mg2+] in mM (0)")
+    g.add_argument("--dnac", type=float, default=None,
+                   help="oligoconcentratie in nM (250)")
+    return p
+
+
+def _pair(txt: str, cast=float):
+    a, b = txt.split(",")
+    return (cast(a), cast(b))
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+
+    if args.seq:
+        records = [("cli-seq", args.seq.upper())]
+    elif args.input:
+        records = read_fasta(args.input)
+    else:
+        data = sys.stdin.read()
+        if data.lstrip().startswith(">"):
+            import io
+            recs: list[tuple[str, str]] = []
+            name, parts = "seq", []
+            for line in data.splitlines():
+                if line.startswith(">"):
+                    if parts:
+                        recs.append((name, "".join(parts)))
+                    name, parts = line[1:].split()[0], []
+                elif line.strip():
+                    parts.append(line.strip())
+            if parts:
+                recs.append((name, "".join(parts)))
+            records = [(n, s.upper()) for n, s in recs]
+        else:
+            records = [("stdin", "".join(data.split()).upper())]
+
+    if not records:
+        print("geen sequentie gevonden", file=sys.stderr)
+        return 2
+
+    # CRISPR-instellingen
+    cr_st = CrisprSettings.for_enzyme(args.enzyme) if args.enzyme else CrisprSettings()
+    if args.pam:
+        cr_st.pam = args.pam.upper()
+    if args.pam_side:
+        cr_st.pam_side = args.pam_side
+    if args.spacer_len:
+        cr_st.spacer_len = _pair(args.spacer_len, int)
+    if args.scaffold:
+        cr_st.scaffold = None if args.scaffold.lower() == "none" else \
+            args.scaffold.upper().replace("T", "U")
+
+    # LAMP-instellingen
+    lamp_st = LampSettings()
+    if args.reaction_temp is not None:
+        # De Primer Explorer-vensters horen bij een reactie van 65 C; bij een
+        # andere temperatuur schuift het hele stelsel even hard mee.
+        d = args.reaction_temp - 65.0
+        for fld in ("tm_outer", "tm_mid", "tm_inner", "tm_loop",
+                    "tm_loop_relaxed"):
+            w = getattr(lamp_st, fld)
+            setattr(lamp_st, fld, (w[0] + d, w[1] + d))
+    for opt, field in (("amplicon", "amplicon"), ("core", "core")):
+        val = getattr(args, opt)
+        if val:
+            setattr(lamp_st, field, _pair(val, int))
+    for opt, field in (("tm_inner", "tm_inner"), ("tm_mid", "tm_mid"),
+                       ("tm_outer", "tm_outer"), ("gc", "gc")):
+        val = getattr(args, opt)
+        if val:
+            setattr(lamp_st, field, _pair(val, float))
+    if args.want_loops is not None:
+        lamp_st.want_loops = args.want_loops
+    if args.na is not None:
+        lamp_st.na_mM = args.na
+    if args.mg is not None:
+        lamp_st.mg_mM = args.mg
+    if args.dnac is not None:
+        lamp_st.dnac_nM = args.dnac
+
+    temp = args.reaction_temp if args.reaction_temp is not None else 65.0
+    if args.enzyme:
+        info = ENZYMES[args.enzyme.lower()]
+        tmax = info["temp_max"]
+        if tmax is None:
+            print(f"let op: {info['label']} is niet thermostabiel; een "
+                  f"one-pot reactie bij {temp:.0f} C werkt niet. Ontwerp "
+                  f"blijft geldig voor een twee-staps protocol.",
+                  file=sys.stderr)
+        elif temp > tmax:
+            print(f"let op: {info['label']} is actief tot ~{tmax:.0f} C, maar "
+                  f"de reactie staat op {temp:.0f} C. Verlaag de temperatuur "
+                  f"voor een one-pot reactie.", file=sys.stderr)
+
+    exit_code = 0
+    for name, seq in records:
+        bad = set(seq) - set("ACGTN")
+        if bad:
+            print(f"{name}: onverwachte tekens genegeerd: "
+                  f"{''.join(sorted(bad))}", file=sys.stderr)
+            seq = "".join(b if b in "ACGTN" else "N" for b in seq)
+        if len(seq) < 150:
+            print(f"{name}: sequentie te kort ({len(seq)} nt) voor LAMP",
+                  file=sys.stderr)
+            exit_code = 1
+            continue
+
+        sets, notes = run_with_notes(
+                   seq, lamp_st, cr_st, top=args.top,
+                   require_crrna=not args.allow_no_crrna,
+                   allow_loops=not args.no_loops,
+                   prefer_core=not args.no_core_pref,
+                   auto_relax=not args.no_relax)
+        if not sets:
+            print(f"{name}: geen geldige set gevonden. Probeer ruimere "
+                  f"vensters (--tm-*, --gc, --amplicon) of --allow-no-crrna.",
+                  file=sys.stderr)
+            exit_code = 1
+            continue
+        for n in notes:
+            print(f"  ! {n}", file=sys.stderr)
+        if args.json:
+            print(to_json(sets, name))
+        else:
+            core_note = ""
+            if not args.core and not args.no_core_pref:
+                core_note = (f"  core >= {effective_core_min(cr_st)} nt "
+                             f"(ruimte voor PAM+protospacer)")
+            print(f"\n### {name}  ({len(seq)} nt)  "
+                  f"PAM={cr_st.pam} ({cr_st.pam_side}') "
+                  f"spacer={cr_st.spacer_len[0]}-{cr_st.spacer_len[1]} nt"
+                  f"  reactie {temp:.0f} C"
+                  f"{core_note}\n")
+            for i, s in enumerate(sets, 1):
+                print(set_to_text(s, i, name, cr_st.scaffold))
+                print()
+    return exit_code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

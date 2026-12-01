@@ -1,0 +1,432 @@
+"""LAMP-primerdesign (F3, F2/F1c -> FIP, B1c/B2 -> BIP, B3, LF, LB).
+
+Coordinaten zijn altijd half-open [start, end) op de plus-streng van het
+ingevoerde target. Regio-ordening op de plus-streng:
+
+    F3 ---- F2 --(LF)-- F1 ==core== B1 --(LB)-- B2 ---- B3
+
+Primers:
+    F3  = plus[F3]
+    FIP = revcomp(plus[F1]) + plus[F2]        (= F1c + F2)
+    BIP = plus[B1] + revcomp(plus[B2])        (= B1c + B2)
+    B3  = revcomp(plus[B3])
+    LF  = revcomp(plus[F2.end : F1.start])    (subwindow)
+    LB  = plus[B1.end : B2.start]             (subwindow)
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, asdict
+
+from .thermo import (dg_end, gc_percent, max_homopolymer, max_self_complement,
+                     revcomp, tm)
+
+
+# --------------------------------------------------------------------------
+# instellingen
+# --------------------------------------------------------------------------
+
+@dataclass
+class Settings:
+    # lengtes (min, max)
+    len_f3: tuple[int, int] = (17, 22)
+    len_f2: tuple[int, int] = (18, 22)
+    len_f1: tuple[int, int] = (18, 22)
+    len_loop: tuple[int, int] = (16, 24)
+
+    # Tm-vensters (°C)
+    tm_outer: tuple[float, float] = (58.0, 63.0)   # F3, B3
+    tm_mid: tuple[float, float] = (58.0, 63.0)     # F2, B2
+    tm_inner: tuple[float, float] = (63.0, 67.0)   # F1c, B1c
+    tm_loop: tuple[float, float] = (58.0, 68.0)    # LF, LB (ideaal)
+    tm_loop_relaxed: tuple[float, float] = (52.0, 72.0)  # nood-venster
+
+    gc: tuple[float, float] = (40.0, 65.0)
+    max_homopolymer: int = 4          # 5+ identieke basen wordt afgekeurd
+    dg_end_max: float = -3.5          # 3'-eind dG37 moet hier onder liggen
+
+    # afstanden (nt)
+    f2_to_f1: tuple[int, int] = (40, 68)      # F1.end - F2.start
+    gap_f3_f2: tuple[int, int] = (0, 25)      # F2.start - F3.end
+    amplicon: tuple[int, int] = (120, 200)    # B2.end - F2.start
+    core: tuple[int, int] = (0, 100)          # B1.start - F1.end
+    max_f3_b3: int = 300                      # B3.end - F3.start
+
+    # condities voor Tm-berekening
+    dnac_nM: float = 250.0
+    na_mM: float = 50.0
+    mg_mM: float = 0.0
+    dntp_mM: float = 0.0
+
+    # zoekruimte-limieten
+    max_half_sets: int = 1500
+    per_anchor: int = 25
+    per_pos: int = 8                  # lengtevarianten per ankerpositie
+    max_sets: int = 200
+    loop_penalty: float = 6.0         # straf per ontbrekende loop-primer
+    want_loops: int = 2               # 2 = LF en LB gewenst, 1 = minstens een, 0 = optioneel
+
+    def tm_of(self, seq: str) -> float:
+        return tm(seq, self.dnac_nM, self.na_mM, self.mg_mM, self.dntp_mM)
+
+
+# --------------------------------------------------------------------------
+# oligo-kandidaten
+# --------------------------------------------------------------------------
+
+@dataclass
+class Oligo:
+    name: str
+    start: int           # plus-streng coordinaat
+    end: int
+    strand: str          # '+' = primer is gelijk aan plus-streng, '-' = revcomp
+    seq: str             # de primer zelf, 5'->3'
+    tm: float
+    gc: float
+    dg3: float
+    penalty: float = 0.0
+    relaxed: bool = False   # buiten het ideale Tm/GC-venster gevonden
+
+    @property
+    def length(self) -> int:
+        return self.end - self.start
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d["length"] = self.length
+        return d
+
+
+def _candidates(seq: str, name: str, strand: str, lengths: tuple[int, int],
+                tm_window: tuple[float, float], st: Settings,
+                lo: int = 0, hi: int | None = None) -> list[Oligo]:
+    hi = len(seq) if hi is None else hi
+    tm_lo, tm_hi = tm_window
+    tm_opt = (tm_lo + tm_hi) / 2
+    gc_lo, gc_hi = st.gc
+    out: list[Oligo] = []
+    for length in range(lengths[0], lengths[1] + 1):
+        for start in range(lo, hi - length + 1):
+            region = seq[start:start + length]
+            if "N" in region:
+                continue
+            primer = region if strand == "+" else revcomp(region)
+            gc = gc_percent(primer)
+            if not (gc_lo <= gc <= gc_hi):
+                continue
+            if max_homopolymer(primer) > st.max_homopolymer:
+                continue
+            t = st.tm_of(primer)
+            if not (tm_lo <= t <= tm_hi):
+                continue
+            dg3 = dg_end(primer, 5, three_prime=True)
+            if dg3 > st.dg_end_max:
+                continue
+            pen = abs(t - tm_opt) * 1.0 + abs(gc - 50.0) * 0.05
+            sc = max_self_complement(primer, 5)
+            if sc:
+                pen += (sc - 4) * 0.8
+            out.append(Oligo(name, start, start + length, strand, primer,
+                             round(t, 2), round(gc, 1), round(dg3, 2),
+                             round(pen, 3)))
+    return out
+
+
+# --------------------------------------------------------------------------
+# halve sets (F-kant en B-kant)
+# --------------------------------------------------------------------------
+
+@dataclass
+class HalfSet:
+    outer: Oligo   # F3 of B3
+    mid: Oligo     # F2 of B2
+    inner: Oligo   # F1 of B1
+    penalty: float
+
+
+def _best_per_anchor(cands: list[Oligo], key, keep: int) -> dict[int, list[Oligo]]:
+    """Groepeer kandidaten per ankerpositie en houd de beste `keep` over."""
+    byk: dict[int, list[Oligo]] = {}
+    for o in cands:
+        byk.setdefault(key(o), []).append(o)
+    for lst in byk.values():
+        lst.sort(key=lambda o: o.penalty)
+        del lst[keep:]
+    return byk
+
+
+def _outer_lookup(byk: dict[int, list[Oligo]], anchors: range,
+                  gap: tuple[int, int], forward: bool) -> dict[int, Oligo]:
+    """Beste buitenste primer (F3/B3) per positie van de middenprimer.
+
+    F3/B3 hangt alleen van de gap-eis af, dus de beste keuze per anker kan
+    vooraf worden bepaald in plaats van in de binnenste lus.
+    """
+    g_lo, g_hi = gap
+    out: dict[int, Oligo] = {}
+    for anchor in anchors:
+        best: Oligo | None = None
+        rng = (range(anchor - g_hi, anchor - g_lo + 1) if forward
+               else range(anchor + g_lo, anchor + g_hi + 1))
+        for pos in rng:
+            for o in byk.get(pos, ()):
+                gap_len = (anchor - pos) if forward else (pos - anchor)
+                pen = o.penalty + max(0, gap_len - 20) * 0.02
+                if best is None or pen < best.penalty:
+                    best = Oligo(o.name, o.start, o.end, o.strand, o.seq,
+                                 o.tm, o.gc, o.dg3, round(pen, 3))
+        if best is not None:
+            out[anchor] = best
+    return out
+
+
+def _cap_halves(out: dict[int, list[HalfSet]], limit: int) -> dict[int, list[HalfSet]]:
+    """Houd de globaal beste `limit` halve sets over.
+
+    Bij lage reactietemperaturen slagen veel meer primers voor het Tm-venster,
+    waardoor het aantal combinaties in de join ontploft. Deze bovengrens houdt
+    de rekentijd vlak; de weggegooide helften zijn de slechtst scorende.
+    """
+    total = sum(len(v) for v in out.values())
+    if total <= limit:
+        return out
+    flat = [(h.penalty, k, i)
+            for k, lst in out.items() for i, h in enumerate(lst)]
+    flat.sort()
+    keep = {(k, i) for _, k, i in flat[:limit]}
+    new: dict[int, list[HalfSet]] = {}
+    for k, lst in out.items():          # oorspronkelijke volgorde bewaren
+        sub = [h for i, h in enumerate(lst) if (k, i) in keep]
+        if sub:
+            new[k] = sub
+    return new
+
+
+def _build_f_half(seq: str, st: Settings) -> dict[int, list[HalfSet]]:
+    keep = st.per_pos
+    f1_by_end = _best_per_anchor(
+        _candidates(seq, "F1", "-", st.len_f1, st.tm_inner, st),
+        lambda o: o.end, keep)
+    f2_by_start = _best_per_anchor(
+        _candidates(seq, "F2", "+", st.len_f2, st.tm_mid, st),
+        lambda o: o.start, keep)
+    f3_by_end = _best_per_anchor(
+        _candidates(seq, "F3", "+", st.len_f3, st.tm_outer, st),
+        lambda o: o.end, keep)
+    f3_best = _outer_lookup(f3_by_end, range(0, len(seq) + 1),
+                            st.gap_f3_f2, forward=True)
+
+    d_lo, d_hi = st.f2_to_f1
+    loop_min = st.len_loop[0]
+    out: dict[int, list[HalfSet]] = {}
+    for e1, f1_list in f1_by_end.items():
+        for s2 in range(e1 - d_hi, e1 - d_lo + 1):
+            f3 = f3_best.get(s2)
+            if f3 is None:
+                continue
+            for f2 in f2_by_start.get(s2, ()):
+                for f1 in f1_list:
+                    if f2.end > f1.start:
+                        continue
+                    loop_room = f1.start - f2.end
+                    pen = (f1.penalty + f2.penalty + f3.penalty
+                           + max(0, loop_min - loop_room) * 1.00)
+                    out.setdefault(s2, []).append(
+                        HalfSet(f3, f2, f1, round(pen, 3)))
+    for lst in out.values():
+        lst.sort(key=lambda h: h.penalty)
+        del lst[st.per_anchor:]
+    return _cap_halves(out, st.max_half_sets)
+
+
+def _build_b_half(seq: str, st: Settings) -> dict[int, list[HalfSet]]:
+    keep = st.per_pos
+    b1_by_start = _best_per_anchor(
+        _candidates(seq, "B1", "+", st.len_f1, st.tm_inner, st),
+        lambda o: o.start, keep)
+    b2_by_end = _best_per_anchor(
+        _candidates(seq, "B2", "-", st.len_f2, st.tm_mid, st),
+        lambda o: o.end, keep)
+    b3_by_start = _best_per_anchor(
+        _candidates(seq, "B3", "-", st.len_f3, st.tm_outer, st),
+        lambda o: o.start, keep)
+    b3_best = _outer_lookup(b3_by_start, range(0, len(seq) + 1),
+                            st.gap_f3_f2, forward=False)
+
+    d_lo, d_hi = st.f2_to_f1
+    loop_min = st.len_loop[0]
+    out: dict[int, list[HalfSet]] = {}
+    for s1, b1_list in b1_by_start.items():
+        for e2 in range(s1 + d_lo, s1 + d_hi + 1):
+            b3 = b3_best.get(e2)
+            if b3 is None:
+                continue
+            for b2 in b2_by_end.get(e2, ()):
+                for b1 in b1_list:
+                    if b2.start < b1.end:
+                        continue
+                    loop_room = b2.start - b1.end
+                    pen = (b1.penalty + b2.penalty + b3.penalty
+                           + max(0, loop_min - loop_room) * 1.00)
+                    out.setdefault(e2, []).append(
+                        HalfSet(b3, b2, b1, round(pen, 3)))
+    for lst in out.values():
+        lst.sort(key=lambda h: h.penalty)
+        del lst[st.per_anchor:]
+    return _cap_halves(out, st.max_half_sets)
+
+
+# --------------------------------------------------------------------------
+# loop-primers
+# --------------------------------------------------------------------------
+
+def _best_loop(seq: str, lo: int, hi: int, name: str, strand: str,
+               st: Settings, cache: dict | None = None) -> Oligo | None:
+    """Beste loop-primer binnen [lo, hi).
+
+    De loop-regio heeft een vaste lengte, dus hier valt weinig te kiezen:
+    lukt het ideale Tm-venster niet, dan wordt een ruimer venster gebruikt en
+    het resultaat gemarkeerd met relaxed=True.
+    """
+    if cache is not None:
+        key = (lo, hi, name, strand)
+        if key not in cache:
+            cache[key] = _best_loop(seq, lo, hi, name, strand, st, None)
+        return cache[key]
+
+    if hi - lo < st.len_loop[0]:
+        return None
+    cands = _candidates(seq, name, strand, st.len_loop, st.tm_loop, st, lo, hi)
+    if cands:
+        cands.sort(key=lambda o: o.penalty)
+        return cands[0]
+
+    relaxed = Settings(**{**st.__dict__, "gc": (25.0, 75.0),
+                          "dg_end_max": -2.0, "max_homopolymer": 5})
+    cands = _candidates(seq, name, strand, st.len_loop,
+                        st.tm_loop_relaxed, relaxed, lo, hi)
+    if not cands:
+        return None
+    cands.sort(key=lambda o: o.penalty)
+    best = cands[0]
+    best.relaxed = True
+    best.penalty = round(best.penalty + 1.0, 3)
+    return best
+
+
+# --------------------------------------------------------------------------
+# complete set
+# --------------------------------------------------------------------------
+
+@dataclass
+class LampSet:
+    f3: Oligo
+    f2: Oligo
+    f1: Oligo
+    b1: Oligo
+    b2: Oligo
+    b3: Oligo
+    lf: Oligo | None
+    lb: Oligo | None
+    penalty: float
+    crispr: list = field(default_factory=list)
+    crispr_best: object | None = None
+
+    # ---- afgeleide primers -------------------------------------------
+    @property
+    def fip(self) -> str:
+        return self.f1.seq + self.f2.seq      # F1c + F2
+
+    @property
+    def bip(self) -> str:
+        return self.b1.seq + self.b2.seq      # B1c + B2
+
+    @property
+    def amplicon(self) -> tuple[int, int]:
+        return (self.f3.start, self.b3.end)
+
+    @property
+    def core(self) -> tuple[int, int]:
+        return (self.f1.end, self.b1.start)
+
+    @property
+    def loop_f_region(self) -> tuple[int, int]:
+        return (self.f2.end, self.f1.start)
+
+    @property
+    def loop_b_region(self) -> tuple[int, int]:
+        return (self.b1.end, self.b2.start)
+
+    def oligos(self) -> list[Oligo]:
+        out = [self.f3, self.f2, self.f1, self.b1, self.b2, self.b3]
+        if self.lf:
+            out.append(self.lf)
+        if self.lb:
+            out.append(self.lb)
+        return out
+
+
+def design(seq: str, st: Settings | None = None) -> list[LampSet]:
+    st = st or Settings()
+    seq = seq.upper()
+    loop_cache: dict = {}
+    f_half = _build_f_half(seq, st)
+    b_half = _build_b_half(seq, st)
+    if not f_half or not b_half:
+        return []
+
+    a_lo, a_hi = st.amplicon
+    c_lo, c_hi = st.core
+    sets: list[LampSet] = []
+
+    for e2b, b_list in b_half.items():
+        for s2f in range(e2b - a_hi, e2b - a_lo + 1):
+            f_list = f_half.get(s2f)
+            if not f_list:
+                continue
+            for b in b_list:
+                for f in f_list:
+                    core_len = b.inner.start - f.inner.end
+                    if not (c_lo <= core_len <= c_hi):
+                        continue
+                    if b.outer.end - f.outer.start > st.max_f3_b3:
+                        continue
+                    lf = _best_loop(seq, f.mid.end, f.inner.start, "LF", "-",
+                                    st, loop_cache)
+                    lb = _best_loop(seq, b.inner.end, b.mid.start, "LB", "+",
+                                    st, loop_cache)
+                    pen = f.penalty + b.penalty
+                    n_loops = (lf is not None) + (lb is not None)
+                    if n_loops < st.want_loops:
+                        pen += st.loop_penalty * (st.want_loops - n_loops)
+                    sets.append(LampSet(f.outer, f.mid, f.inner,
+                                        b.inner, b.mid, b.outer,
+                                        lf, lb, round(pen, 3)))
+
+    sets.sort(key=lambda s: s.penalty)
+    return _diversify(sets, st.max_sets)
+
+
+def _anchors(s: LampSet) -> tuple[int, ...]:
+    return (s.f3.start, s.f2.start, s.f1.end, s.b1.start, s.b2.end, s.b3.end)
+
+
+def _diversify(sets: list[LampSet], limit: int, min_shift: int = 5,
+               min_diff: int = 3) -> list[LampSet]:
+    """Houd alleen sets over die op >=min_diff ankers echt verschillen."""
+    kept: list[LampSet] = []
+    for s in sets:
+        key = _anchors(s)
+        too_close = False
+        for k in kept:
+            diff = sum(1 for a, b in zip(key, _anchors(k))
+                       if abs(a - b) >= min_shift)
+            if diff < min_diff:
+                too_close = True
+                break
+        if too_close:
+            continue
+        kept.append(s)
+        if len(kept) >= limit:
+            break
+    return kept
