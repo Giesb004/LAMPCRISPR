@@ -498,6 +498,10 @@ tr.rel td.num.tm { color: var(--warn); }
 .cr-order .sc { color: var(--fg-dim); }
 .cr-order b { color: var(--c-cr); font-weight: 600; }
 textarea.mini { min-height: 52px; font-size: 11px; line-height: 1.45; }
+.cr-detail { margin-top: 5px; }
+/* Alleen de gekozen kandidaat staat open; de rest is een regel. */
+.cr-chev { margin-left: auto; color: var(--fg-dim); font-size: 10px; }
+.cr-row[aria-pressed="true"] .cr-chev { transform: rotate(180deg); display: inline-block; }
 .cr-note { font-size: 11.5px; color: var(--fg-dim); margin-top: 3px; }
 .cr-note.conflict { color: var(--warn); }
 
@@ -1179,6 +1183,8 @@ footer.foot li { margin-bottom: 3px; }
     if (!s.crispr.length) {
       sec.appendChild(el('div', 'cr-note', 'Geen PAM-plek gevonden in de core- of loop-regio\'s.'));
     } else {
+      sec.appendChild(el('div', 'hintline',
+        'Klik een kandidaat om hem te kiezen; alleen de gekozen staat open.'));
       var cl = el('div', 'cr-list');
       cl.id = 'cr-' + idx;
       s.crispr.slice(0, 6).forEach(function (site, k) {
@@ -1195,13 +1201,15 @@ footer.foot li { margin-bottom: 3px; }
   function crRow(site, k, idx) {
     var b = el('button', 'cr-row');
     b.type = 'button';
-    b.setAttribute('aria-pressed', k === 0 ? 'true' : 'false');
+    var gekozen = k === (state.pick[idx] || 0);
+    b.setAttribute('aria-pressed', gekozen ? 'true' : 'false');
     b.appendChild(el('div', 'idx', String(k + 1)));
     var body = el('div');
     var head = el('div', 'cr-head');
     head.innerHTML = '<span>' + site.region + '</span><span>streng ' + site.strand + '</span>' +
       '<span>' + (off(site.start) + 1) + '&ndash;' + off(site.end) + '</span>' +
-      '<span>GC ' + site.gc.toFixed(1) + '%</span><span>score ' + site.score.toFixed(2) + '</span>';
+      '<span>GC ' + site.gc.toFixed(1) + '%</span><span>score ' + site.score.toFixed(2) +
+      '</span><span class="cr-chev">&#9662;</span>';
     body.appendChild(head);
     var sq = el('div', 'cr-seq');
     var pamFirst = state.crSt.pam_side === 5;
@@ -1209,28 +1217,33 @@ footer.foot li { margin-bottom: 3px; }
       ? '<span class="pam">' + site.pam + '</span>' + site.protospacer
       : site.protospacer + '<span class="pam">' + site.pam + '</span>';
     body.appendChild(sq);
+
+    /* Vanaf hier alleen zichtbaar als deze kandidaat gekozen is. */
+    var det = el('div', 'cr-detail');
+    det.hidden = !gekozen;
+    body.appendChild(det);
+
     var spacer = el('div', 'cr-full');
     spacer.textContent = "spacer 5'-" + site.spacer_rna + "-3'   (" +
       site.spacer_rna.length + " nt)";
-    body.appendChild(spacer);
+    det.appendChild(spacer);
 
     var full = state.crSt.scaffold
       ? state.crSt.scaffold + site.spacer_rna : null;
     if (full) {
       var fd = el('div', 'cr-order');
-      fd.innerHTML = '<span class="lbl">Volledig crRNA om te bestellen &mdash; ' +
-        full.length + ' nt</span>' +
-        "5'-<span class=\"sc\">" + state.crSt.scaffold + '</span><b>' +
+      fd.hidden = true;
+      fd.innerHTML = "5'-<span class=\"sc\">" + state.crSt.scaffold + '</span><b>' +
         site.spacer_rna + "</b>-3'";
-      body.appendChild(fd);
+      det.appendChild(fd);
     } else {
-      body.appendChild(el('div', 'cr-note conflict',
+      det.appendChild(el('div', 'cr-note conflict',
         'Geen scaffold ingevuld, dus alleen de spacer. Plak het scaffold van je leverancier in het veld links om hier een compleet bestelbaar crRNA te krijgen.'));
     }
     if (site.conflict) {
-      body.appendChild(el('div', 'cr-note conflict', 'Conflict: laat primer ' + site.conflict + ' weg als je dit crRNA kiest.'));
+      det.appendChild(el('div', 'cr-note conflict', 'Conflict: laat primer ' + site.conflict + ' weg als je dit crRNA kiest.'));
     }
-    if (site.note) body.appendChild(el('div', 'cr-note', site.note));
+    if (site.note) det.appendChild(el('div', 'cr-note', site.note));
     var btns = el('div', 'btnrow');
     btns.style.marginTop = '7px';
     if (full) {
@@ -1241,6 +1254,15 @@ footer.foot li { margin-bottom: 3px; }
         copy(full, cf);
       });
       btns.appendChild(cf);
+      var tn = el('button', 'mini', 'toon volledig crRNA (' + full.length + ' nt)');
+      tn.type = 'button';
+      tn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        fd.hidden = !fd.hidden;
+        tn.textContent = (fd.hidden ? 'toon' : 'verberg') +
+          ' volledig crRNA (' + full.length + ' nt)';
+      });
+      btns.appendChild(tn);
     }
     var cp = el('button', 'mini', 'copy spacer');
     cp.type = 'button';
@@ -1249,13 +1271,15 @@ footer.foot li { margin-bottom: 3px; }
       copy(site.spacer_rna, cp);
     });
     btns.appendChild(cp);
-    body.appendChild(btns);
+    det.appendChild(btns);
     b.appendChild(body);
     b.addEventListener('click', function () {
       state.pick[idx] = k;
       var rows = document.getElementById('cr-' + idx).children;
       for (var i = 0; i < rows.length; i++) {
         rows[i].setAttribute('aria-pressed', i === k ? 'true' : 'false');
+        var d = rows[i].querySelector('.cr-detail');
+        if (d) d.hidden = i !== k;
       }
       var s = state.res[idx];
       drawSeq(s, idx);
