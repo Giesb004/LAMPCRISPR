@@ -363,18 +363,10 @@ fieldset legend { padding: 0; font-size: 12.5px; font-weight: 600; color: var(--
 .section:first-of-type { border-top: 0; }
 
 /* ---- tabel ---- */
-.tablewrap { overflow-x: auto; }
-table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
-th, td { text-align: left; padding: 4px 9px 4px 0; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
-th { font-family: var(--mono); font-size: 10px; letter-spacing: .07em; text-transform: uppercase; color: var(--fg-dim); font-weight: 500; }
-td.num, th.num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
-td.seq { font-family: var(--mono); width: 100%; }
-tr.rel td.num.tm { color: var(--warn); }
 .oname { font-family: var(--mono); font-weight: 600; }
 .chip { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: baseline; }
 
 /* ---- oligo's om te bestellen ---- */
-.orders { display: grid; gap: 5px; }
 .duplex {
   margin-top: 10px;
   padding: 8px 11px;
@@ -388,22 +380,37 @@ tr.rel td.num.tm { color: var(--warn); }
 }
 .duplex b { color: var(--fg); font-weight: 600; }
 .duplex .let { color: var(--warn); font-weight: 600; }
-.duplex .uitleg { display: block; margin-top: 3px; }
-.order {
-  display: grid;
-  grid-template-columns: 46px minmax(0, 1fr) auto;
-  gap: 9px;
-  align-items: center;
-  padding: 4px 0;
-  border-bottom: 1px solid var(--line-soft);
+.duplex .infotext { margin-bottom: 0; font-family: var(--sans); }
+/* Een regel per oligo die je bestelt; FIP en BIP tonen hun twee onderdelen
+   eronder, zodat de losse regiotabel niet meer nodig is. */
+.oligo { padding: 7px 0; border-bottom: 1px solid var(--line-soft); }
+.oligo:first-child { padding-top: 0; }
+.oligo:last-child { border-bottom: 0; padding-bottom: 0; }
+.olig-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 9px; }
+.olig-head .nm { font-family: var(--mono); font-weight: 600; font-size: 12.5px; }
+.olig-head .nt { font-family: var(--mono); font-size: 11px; color: var(--fg-dim); }
+.olig-head .meta {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  gap: 1px 9px;
+  margin-top: 1px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--fg-dim);
+  font-variant-numeric: tabular-nums;
 }
-.order:last-child { border-bottom: 0; }
-.order .nm { font-family: var(--mono); font-weight: 600; font-size: 12px; }
-.order .sq { font-family: var(--mono); font-size: 12px; word-break: break-all; min-width: 0; }
-.order .sq em { font-style: normal; color: var(--fg-dim); font-size: 11px; display: block; }
-.order.none .sq { color: var(--fg-dim); font-family: var(--sans); }
-.order.conflict .sq { text-decoration: line-through; color: var(--fg-dim); }
-.order .cmark { font-family: var(--sans); font-size: 11px; color: var(--warn); text-decoration: none; display: block; }
+.olig-head .meta.rel .tmv { color: var(--warn); }
+.olig-head .rek { flex: 1 1 auto; }
+.olig-seq { font-family: var(--mono); font-size: 12.5px; word-break: break-all; margin-top: 2px; line-height: 1.5; }
+.olig-seq .deel { padding: 1px 0; border-radius: 2px; }
+.oligo.none .olig-seq { color: var(--fg-dim); font-family: var(--sans); font-size: 12px; }
+.oligo.conflict .olig-seq { text-decoration: line-through; color: var(--fg-dim); }
+.oligo .cmark { font-family: var(--sans); font-size: 11px; color: var(--warn); }
+.olig-parts { margin-top: 3px; font-family: var(--mono); font-size: 11px; color: var(--fg-dim); font-variant-numeric: tabular-nums; }
+.olig-parts > div { display: flex; flex-wrap: wrap; gap: 1px 9px; }
+.olig-parts .pnm { color: var(--fg); font-weight: 600; min-width: 34px; }
+.olig-parts .rel .tmv { color: var(--warn); }
 
 /* ---- kaart / track ---- */
 .track { position: relative; margin: 4px 0 2px; }
@@ -1075,75 +1082,100 @@ footer.foot li { margin-bottom: 3px; }
     }
     card.appendChild(head);
 
-    // ---- regio's ----
+    // ---- oligo's: wat je bestelt, met de gegevens van de onderdelen ----
     var sec = el('div', 'section');
-    sec.appendChild(el('div', 'eyebrow', 'Bindingsregio\'s op de plus-streng'));
-    var wrap = el('div', 'tablewrap');
-    var t = el('table');
-    t.innerHTML = '<thead><tr><th>Oligo</th><th class="num">Positie</th><th>Streng</th>' +
-      '<th class="num">nt</th><th class="num">Tm</th><th class="num">GC%</th>' +
-      '<th class="num">3\'&Delta;G</th><th>Sequentie 5\'&rarr;3\'</th></tr></thead>';
-    var tb = el('tbody');
-    E.setOligos(s).forEach(function (o) {
-      var tr = el('tr');
-      if (o.relaxed) tr.className = 'rel';
-      tr.innerHTML =
-        '<td class="oname"><span class="chip" style="background:var(--c-' + REGION_STYLE[o.name] + ')"></span>' + label(o.name) + '</td>' +
-        '<td class="num">' + (off(o.start) + 1) + '&ndash;' + off(o.end) + '</td>' +
-        '<td>' + o.strand + '</td>' +
-        '<td class="num">' + o.length + '</td>' +
-        '<td class="num tm">' + o.tm.toFixed(1) + (o.relaxed ? ' !' : '') + '</td>' +
-        '<td class="num">' + o.gc.toFixed(1) + '</td>' +
-        '<td class="num">' + o.dg3.toFixed(1) + '</td>' +
-        '<td class="seq">' + o.seq + '</td>';
-      tb.appendChild(tr);
+    sec.appendChild(el('div', 'eyebrow', 'Oligo\'s om te bestellen'));
+
+    var reg = {};
+    E.setOligos(s).forEach(function (o) { reg[o.name] = o; });
+
+    /* metNaam=false laat de naam weg: bij een oligo uit een stuk staat die
+       al op de kopregel ernaast. */
+    function deelregel(naam, metNaam) {
+      var o = reg[naam];
+      var d = el('div');
+      if (o.relaxed) d.className = 'rel';
+      d.innerHTML =
+        (metNaam ? '<span class="pnm"><span class="chip" style="background:var(--c-' +
+          REGION_STYLE[o.name] + ')"></span>' + label(o.name) + '</span>' : '') +
+        '<span>' + (off(o.start) + 1) + '&ndash;' + off(o.end) + '</span>' +
+        '<span>' + o.strand + '</span>' +
+        '<span>' + o.length + ' nt</span>' +
+        '<span class="tmv">Tm ' + o.tm.toFixed(1) + (o.relaxed ? ' !' : '') + '</span>' +
+        '<span>GC ' + o.gc.toFixed(1) + '</span>' +
+        '<span>3\'&Delta;G ' + o.dg3.toFixed(1) + '</span>';
+      return d;
+    }
+
+    var ol = el('div', 'oligos');
+    [['F3', ['F3']], ['FIP', ['F1', 'F2']], ['BIP', ['B1', 'B2']],
+     ['LF', ['LF']], ['LB', ['LB']], ['B3', ['B3']]].forEach(function (rij) {
+      var naam = rij[0], delen = rij[1];
+      var seq = naam === 'FIP' ? s.fip
+              : naam === 'BIP' ? s.bip
+              : (reg[naam] ? reg[naam].seq : null);
+      var d = el('div', 'oligo' + (seq ? '' : ' none'));
+      if (naam === 'LF' || naam === 'LB') d.id = 'ord-' + idx + '-' + naam;
+      if (delen.some(function (x) { return reg[x] && reg[x].relaxed; })) {
+        d.classList.add('rel');
+      }
+
+      var kop = el('div', 'olig-head');
+      var nm = el('span', 'nm');
+      if (delen.length === 1 && reg[naam]) {
+        nm.innerHTML = '<span class="chip" style="background:var(--c-' +
+          REGION_STYLE[naam] + ')"></span>' + naam;
+      } else {
+        nm.textContent = naam;
+      }
+      kop.appendChild(nm);
+      if (seq && delen.length === 2) kop.appendChild(el('span', 'nt', seq.length + ' nt'));
+      kop.appendChild(el('span', 'rek'));
+      if (seq) {
+        var cb = el('button', 'mini', 'copy');
+        cb.type = 'button';
+        cb.addEventListener('click', function () { copy(seq, cb); });
+        kop.appendChild(cb);
+      }
+      if (seq && delen.length === 1) {
+        /* Uit een stuk: geen aparte onderdelenregel, de gegevens staan hier. */
+        var md = deelregel(delen[0], false);
+        md.className = 'meta' + (md.className ? ' ' + md.className : '');
+        kop.appendChild(md);
+      }
+      d.appendChild(kop);
+
+      var sq = el('div', 'olig-seq');
+      if (!seq) {
+        sq.textContent = 'geen geschikte ' + naam + ' in de loop-regio';
+      } else if (delen.length === 2) {
+        /* De twee helften krijgen de kleur die ze op de kaart ook hebben. */
+        var a = el('span', 'deel'), bq = el('span', 'deel');
+        a.style.background = 'var(--c-' + REGION_STYLE[delen[0]] + '-bg)';
+        bq.style.background = 'var(--c-' + REGION_STYLE[delen[1]] + '-bg)';
+        a.textContent = seq.slice(0, reg[delen[0]].length);
+        bq.textContent = seq.slice(reg[delen[0]].length);
+        sq.appendChild(a);
+        sq.appendChild(bq);
+      } else {
+        sq.textContent = seq;
+      }
+      d.appendChild(sq);
+      if (naam === 'LF' || naam === 'LB') d.appendChild(el('div', 'cmark'));
+
+      if (seq && delen.length === 2) {
+        var dl = el('div', 'olig-parts');
+        delen.forEach(function (x) { if (reg[x]) dl.appendChild(deelregel(x, true)); });
+        d.appendChild(dl);
+      }
+      ol.appendChild(d);
     });
-    t.appendChild(tb);
-    wrap.appendChild(t);
-    sec.appendChild(wrap);
+    sec.appendChild(ol);
+
     var hasRel = E.setOligos(s).some(function (o) { return o.relaxed; });
     if (hasRel) {
       sec.appendChild(el('div', 'cr-note conflict', 'De met ! gemarkeerde Tm valt buiten het ideale venster: de loop-regio liet geen betere primer toe.'));
     }
-    card.appendChild(sec);
-
-    // ---- te bestellen ----
-    sec = el('div', 'section');
-    var eb = el('div', 'eyebrow', 'Te bestellen oligo\'s');
-    sec.appendChild(eb);
-    var orders = el('div', 'orders');
-    var list = [
-      ['F3', s.f3.seq, ''],
-      ['B3', s.b3.seq, ''],
-      ['FIP', s.fip, 'F1c[' + s.f1.length + '] + F2[' + s.f2.length + ']'],
-      ['BIP', s.bip, 'B1c[' + s.b1.length + '] + B2[' + s.b2.length + ']'],
-      ['LF', s.lf ? s.lf.seq : null, s.lf && s.lf.relaxed ? 'Tm buiten ideaal venster' : ''],
-      ['LB', s.lb ? s.lb.seq : null, s.lb && s.lb.relaxed ? 'Tm buiten ideaal venster' : '']
-    ];
-    list.forEach(function (row) {
-      var d = el('div', 'order' + (row[1] ? '' : ' none'));
-      if (row[0] === 'LF' || row[0] === 'LB') d.id = 'ord-' + idx + '-' + row[0];
-      d.appendChild(el('div', 'nm', row[0]));
-      var sq = el('div', 'sq');
-      if (row[1]) {
-        sq.appendChild(document.createTextNode(row[1]));
-        if (row[2]) sq.appendChild(el('em', null, row[2]));
-        if (row[0] === 'LF' || row[0] === 'LB') sq.appendChild(el('span', 'cmark'));
-      } else {
-        sq.textContent = 'geen geschikte ' + row[0] + ' in de loop-regio';
-      }
-      d.appendChild(sq);
-      if (row[1]) {
-        var cb = el('button', 'mini', 'copy');
-        cb.type = 'button';
-        cb.addEventListener('click', function () { copy(row[1], cb); });
-        d.appendChild(cb);
-      } else {
-        d.appendChild(el('span'));
-      }
-      orders.appendChild(d);
-    });
-    sec.appendChild(orders);
 
     var row = el('div', 'btnrow');
     row.style.marginTop = '10px';
@@ -1167,9 +1199,15 @@ footer.foot li { margin-bottom: 3px; }
         '  &middot;  sterkste haarspeld <b>' + dup.hairpin_dg.toFixed(2) +
         '</b> kcal/mol (' + dup.hairpin_oligo + ')' +
         (dup.hairpin_waarschuwing ? ' <span class="let">ongebruikelijk sterk</span>' : '') +
-        '<span class="uitleg">Mediaan van 41 gepubliceerde, werkende sets: ' +
-        'dimeer &minus;7,5 en haarspeld &minus;5,2 kcal/mol. Deze waarden keuren ' +
-        'niets af &mdash; ze wegen mee in de volgorde zodat schonere sets bovenaan komen.</span>';
+        '<button type="button" class="infobtn" data-info="dup-' + idx +
+        '" aria-expanded="false" aria-controls="dup-' + idx + '" title="uitleg">i</button>';
+      var du = el('div', 'infotext');
+      du.id = 'dup-' + idx;
+      du.hidden = true;
+      du.innerHTML = 'Mediaan van 41 gepubliceerde, werkende sets: dimeer ' +
+        '&minus;7,5 en haarspeld &minus;5,2 kcal/mol. Deze waarden keuren niets ' +
+        'af &mdash; ze wegen mee in de volgorde zodat schonere sets bovenaan komen.';
+      dl.appendChild(du);
       sec.appendChild(dl);
     }
     card.appendChild(sec);
