@@ -401,7 +401,6 @@ fieldset legend { padding: 0; font-size: 12.5px; font-weight: 600; color: var(--
   font-variant-numeric: tabular-nums;
 }
 .olig-head .meta.rel .tmv { color: var(--warn); }
-.olig-head .rek { flex: 1 1 auto; }
 .olig-seq { font-family: var(--mono); font-size: 12.5px; word-break: break-all; margin-top: 2px; line-height: 1.5; }
 .olig-seq .deel { padding: 1px 0; border-radius: 2px; }
 .oligo.none .olig-seq { color: var(--fg-dim); font-family: var(--sans); font-size: 12px; }
@@ -1130,13 +1129,6 @@ footer.foot li { margin-bottom: 3px; }
       }
       kop.appendChild(nm);
       if (seq && delen.length === 2) kop.appendChild(el('span', 'nt', seq.length + ' nt'));
-      kop.appendChild(el('span', 'rek'));
-      if (seq) {
-        var cb = el('button', 'mini', 'copy');
-        cb.type = 'button';
-        cb.addEventListener('click', function () { copy(seq, cb); });
-        kop.appendChild(cb);
-      }
       if (seq && delen.length === 1) {
         /* Uit een stuk: geen aparte onderdelenregel, de gegevens staan hier. */
         var md = deelregel(delen[0], false);
@@ -1214,6 +1206,7 @@ footer.foot li { margin-bottom: 3px; }
 
     // ---- kaart ----
     sec = el('div', 'section');
+    var kaartSec = sec;
     sec.appendChild(el('div', 'eyebrow', 'Kaart en sequentie'));
     sec.appendChild(buildTrack(s, idx));
     var sv = el('div');
@@ -1243,6 +1236,7 @@ footer.foot li { margin-bottom: 3px; }
        uitklappen. Set 1 staat open, de rest dicht. */
     var romp = el('div', 'set-body');
     while (card.children.length > 1) romp.appendChild(card.children[1]);
+    romp.insertBefore(kaartSec, romp.firstChild);
     card.appendChild(romp);
 
     var open = idx === 0;
