@@ -964,7 +964,11 @@ footer.foot li { margin-bottom: 3px; }
     }
     facts.push('F2&ndash;F1c <b>' + st2.f2_to_f1[0] + '&ndash;' + st2.f2_to_f1[1] + ' nt</b>');
     if (st2.f2_to_f1[1] > state.lampSt.f2_to_f1[1] && state.lampSt.want_loops >= 2) {
-      notes.push({ kind: 'info', text: 'Je vraagt om <strong>LF en LB allebei</strong>. Twee primers van ~22 nt vullen het gebruikelijke F2&ndash;F1c venster van 40&ndash;68 nt al bijna helemaal, dus is het opgerekt naar ' + st2.f2_to_f1[1] + ' nt om ruimte voor een loop-primer te houden. Dat maakt het amplicon groter. Zet "Loop-primers gewenst" op <em>minstens &eacute;&eacute;n</em> voor een korter amplicon.' });
+      notes.push({ kind: 'info', text: 'Je vraagt om <strong>LF en LB allebei</strong>, maar het F2&ndash;F1c venster stond op ' + state.lampSt.f2_to_f1[0] + '&ndash;' + state.lampSt.f2_to_f1[1] + ' nt. Twee primers van ~22 nt vullen dat al bijna helemaal, dus is het opgerekt naar ' + st2.f2_to_f1[1] + ' nt om ruimte voor een loop-primer te houden; dat maakt het amplicon groter. Onder <em>Resultaten</em> kun je "Loop-primers gewenst" op <em>minstens &eacute;&eacute;n</em> zetten voor een korter amplicon.' });
+    }
+    if (criteriaVernieuwd) {
+      notes.push({ kind: 'warn', text: '<strong>De criteria zijn herijkt sinds je vorige bezoek.</strong> Je browser had nog de oude grenzen bewaard; die zijn vervangen door de huidige standaard. Eigen keuzes zoals enzym, temperatuur en zoekbereik zijn behouden.' });
+      criteriaVernieuwd = false;
     }
     facts.push(data.ms + ' ms');
     if (state.placement === 'loop-keep' && st2.f2_to_f1[1] > 70) {
@@ -1582,25 +1586,46 @@ footer.foot li { margin-bottom: 3px; }
   }
 
   // ---------------- instellingen bewaren ----------------
-  var FIELDS = ['from', 'to', 'reactemp', 'enzyme', 'pam', 'pamside', 'crgc', 'spmin', 'spmax', 'scaffold',
-    'top', 'wantloops', 'tmouter', 'tmmid', 'tminner', 'tmloop', 'gc', 'lenouter',
-    'lenmid', 'leninner', 'lenloop', 'dgend', 'f2f1', 'gapf3', 'amp', 'core',
-    'maxf3b3', 'na', 'mg', 'dntp', 'dnac', 'relax'];
+  /* Eigen keuzes blijven bewaard. De criteriavelden niet, zodra de engine
+   * andere standaardwaarden heeft: anders blijft een browser rekenen met
+   * grenzen van voor een herijking, zonder dat iemand dat ziet. */
+  var KEUZE_FIELDS = ['from', 'to', 'reactemp', 'enzyme', 'pam', 'pamside',
+    'crgc', 'spmin', 'spmax', 'scaffold', 'top', 'wantloops', 'relax'];
+  var CRITERIA_FIELDS = ['tmouter', 'tmmid', 'tminner', 'tmloop', 'gc',
+    'lenouter', 'lenmid', 'leninner', 'lenloop', 'dgend', 'f2f1', 'gapf3',
+    'amp', 'core', 'maxf3b3', 'na', 'mg', 'dntp', 'dnac'];
+  var FIELDS = KEUZE_FIELDS.concat(CRITERIA_FIELDS);
+
+  function defaultsHandtekening() {
+    var d = E.lampDefaults();
+    return CRITERIA_FIELDS.join(',') + '|' + JSON.stringify([
+      d.tm_outer, d.tm_mid, d.tm_inner, d.tm_loop, d.gc, d.len_f3, d.len_f2,
+      d.len_f1, d.len_loop, d.dg_end_max, d.f2_to_f1, d.gap_f3_f2,
+      d.amplicon, d.core, d.max_f3_b3, d.na_mM, d.mg_mM, d.dntp_mM, d.dnac_nM
+    ]);
+  }
 
   function saveForm() {
     try {
-      var o = {};
+      var o = { sig: defaultsHandtekening() };
       FIELDS.forEach(function (f) { o[f] = $(f).value; });
       o.place = document.querySelector('input[name="place"]:checked').value;
       localStorage.setItem('lampcrispr.form', JSON.stringify(o));
     } catch (e) { /* prive venster of geblokkeerde opslag: geeft niet */ }
   }
+  var criteriaVernieuwd = false;
+
   function loadForm() {
     try {
       var raw = localStorage.getItem('lampcrispr.form');
       if (!raw) return;
       var o = JSON.parse(raw);
-      FIELDS.forEach(function (f) {
+      var zelfdeCriteria = o.sig === defaultsHandtekening();
+      criteriaVernieuwd = !zelfdeCriteria && CRITERIA_FIELDS.some(function (f) {
+        return o[f] !== undefined && o[f] !== null && String(o[f]) !== String($(f).value);
+      });
+      var teHerstellen = zelfdeCriteria ? FIELDS : KEUZE_FIELDS;
+      teHerstellen.forEach(function (f) {
         if (o[f] !== undefined && o[f] !== null) $(f).value = o[f];
       });
       if (o.place) {
