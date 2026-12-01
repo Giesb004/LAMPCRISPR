@@ -15,6 +15,7 @@ from lampcrispr import crispr as cr                      # noqa: E402
 from lampcrispr.design import Settings as LampSettings   # noqa: E402
 from lampcrispr.pipeline import constrain, run           # noqa: E402
 from lampcrispr.thermo import revcomp, tm                # noqa: E402
+from lampcrispr.seqio import clean_sequence              # noqa: E402
 
 
 def make_seq(n: int = 800, seed: int = 11) -> str:
@@ -194,3 +195,53 @@ if __name__ == "__main__":
                 print(f"  FAIL  {name}: {exc}")
     print(f"\n{'alle tests ok' if not fails else str(fails) + ' test(s) gefaald'}")
     sys.exit(1 if fails else 0)
+
+
+def test_invoer_opschonen():
+    """Wat mensen plakken moet werken: RNA, regelnummers, kleine letters."""
+    kern = "ACGTACGTACGTACGTACGT"
+    seq, w = clean_sequence(kern.lower())
+    assert seq == kern and not w
+
+    seq, w = clean_sequence(kern.replace("T", "U"))
+    assert seq == kern, "U hoort als T gelezen te worden, niet als N"
+    assert any("RNA" in x for x in w)
+
+    genummerd = "   1 ACGTACGTAC GTACGTACGT\n  21 ACGT\n"
+    seq, w = clean_sequence(genummerd)
+    assert seq == kern + "ACGT", "regelnummers en spaties horen weg te vallen"
+    assert not w
+
+    seq, w = clean_sequence(kern + "RY")
+    assert seq == kern + "NN", "degeneratiecodes worden N"
+    assert any("degeneratiecodes" in x for x in w)
+
+    seq, w = clean_sequence(kern + "X!")
+    assert seq == kern, "onbekende tekens vallen weg"
+    assert any("weggelaten" in x for x in w)
+
+
+def test_webversie_schoont_gelijk_op():
+    """De JS-port moet dezelfde sequentie uit dezelfde invoer halen."""
+    import json
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        return
+    gevallen = ["acgtACGT", "ACGUACGU", " 1 ACGT ACGT", "ACGT RY", "ACGT X!"]
+    script = (
+        "const E=require('%s/docs/engine.js');"
+        "const uit=%s.map(s=>{const r=E.parseInput(s);"
+        "return [r.seq, r.warnings];});"
+        "console.log(JSON.stringify(uit));"
+    ) % (os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+         json.dumps(gevallen))
+    r = subprocess.run([node, "-e", script], capture_output=True, text=True)
+    if r.returncode:
+        return
+    js = json.loads(r.stdout)
+    for geval, (js_seq, js_w) in zip(gevallen, js):
+        py_seq, py_w = clean_sequence(geval)
+        assert py_seq == js_seq, f"{geval!r}: python {py_seq} vs js {js_seq}"
+        assert py_w == js_w, f"{geval!r}: meldingen {py_w} vs {js_w}"

@@ -6,6 +6,14 @@ import json
 
 from .design import LampSet
 
+# De regio's F1 en B1 liggen op de plus-streng, maar de primer die eruit volgt
+# is het omgekeerd complement. Overal F1c/B1c noemen, net als in de webversie.
+LABELS = {"F1": "F1c", "B1": "B1c"}
+
+
+def label(naam: str) -> str:
+    return LABELS.get(naam, naam)
+
 
 def _row(label: str, start: int, end: int, strand: str, seq: str,
          tm: float | None, gc: float | None) -> str:
@@ -26,7 +34,7 @@ def set_to_text(s: LampSet, index: int = 1, seq_name: str = "target",
     L.append("")
     L.append("  -- bindingsregio's op de plus-streng --")
     for o in s.oligos():
-        L.append(_row(o.name, o.start, o.end, o.strand, o.seq, o.tm, o.gc))
+        L.append(_row(label(o.name), o.start, o.end, o.strand, o.seq, o.tm, o.gc))
     L.append("")
     L.append("  -- te bestellen oligo's --")
     L.append(f"  F3   {s.f3.seq}")
@@ -102,7 +110,8 @@ def to_json(sets: list[LampSet], seq_name: str = "target") -> str:
             "core": {"start": s.core[0] + 1, "end": s.core[1],
                      "length": s.core[1] - s.core[0]},
             "coordinates": "1-based, inclusief begin en eind",
-            "regions": [{**o.to_dict(), "start": o.start + 1}
+            "regions": [{**o.to_dict(), "name": label(o.name),
+                         "start": o.start + 1}
                         for o in s.oligos()],
             "primers": {
                 "F3": s.f3.seq, "B3": s.b3.seq,

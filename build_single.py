@@ -12,7 +12,7 @@ import re
 SRC = pathlib.Path(__file__).parent / "lampcrispr"
 OUT = pathlib.Path(__file__).parent / "lampcrispr_single.py"
 
-ORDER = ["thermo", "design", "crispr", "pipeline", "report", "cli"]
+ORDER = ["thermo", "seqio", "design", "crispr", "pipeline", "report", "cli"]
 
 HEADER = '''#!/usr/bin/env python3
 """lampcrispr 0.1.0 - LAMP-primerdesign met een CRISPR-crRNA-plek.

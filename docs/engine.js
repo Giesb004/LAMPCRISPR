@@ -1005,9 +1005,17 @@
     }
     var warnings = [];
     if (bad.U) warnings.push('U gelezen als T (RNA-invoer)');
-    var others = Object.keys(bad).filter(function (c) { return c !== 'U'; });
-    if (others.length) {
-      warnings.push('onverwachte tekens vervangen door N: ' + others.join(' '));
+    var degen = Object.keys(bad).filter(function (c) {
+      return c !== 'U' && IUPAC[c];
+    }).sort();
+    var weg = Object.keys(bad).filter(function (c) {
+      return c !== 'U' && !IUPAC[c];
+    }).sort();
+    if (degen.length) {
+      warnings.push('degeneratiecodes als N gelezen: ' + degen.join(' '));
+    }
+    if (weg.length) {
+      warnings.push('onverwachte tekens weggelaten: ' + weg.join(' '));
     }
     return { name: name || 'target', seq: seq, warnings: warnings };
   }

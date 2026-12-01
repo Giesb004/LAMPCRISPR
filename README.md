@@ -292,12 +292,14 @@ Belangrijk voordat je oligo's bestelt:
 
 ```
 lampcrispr/thermo.py    nearest-neighbour Tm, GC, 3'-eind dG, revcomp
+lampcrispr/seqio.py     invoer opschonen (FASTA, RNA, regelnummers)
 lampcrispr/design.py    primerkandidaten, halve sets, complete LAMP-sets
 lampcrispr/crispr.py    IUPAC-PAM-zoeker, enzympresets, regio-annotatie
 lampcrispr/pipeline.py  koppelt beide, herrangschikt, verruimt eisen
 lampcrispr/report.py    tekstrapport met kaartje, en JSON
 lampcrispr/cli.py       command line
 tests/test_design.py    controles op orientaties, coordinaten en PAM's
+validation/             toetsing aan 41 gepubliceerde primersets
 docs/index.html         webversie (zelfde criteria, in de browser)
 docs/engine.js          JS-port van het algoritme
 docs/worker.js          draait het rekenwerk buiten de UI-thread

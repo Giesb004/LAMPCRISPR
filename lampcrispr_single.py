@@ -165,6 +165,77 @@ def max_self_complement(seq: str, min_len: int = 4) -> int:
 
 
 # ======================================================================
+# seqio.py
+# Sequentie-invoer opschonen, gelijk aan wat de webversie doet.
+#
+# Mensen plakken sequenties met regelnummers erin, met spaties per tien basen,
+# of als RNA. Dat hoort gewoon te werken in plaats van stilletjes een rij N'en
+# op te leveren.
+# ======================================================================
+
+
+
+IUPAC = set("ACGTURYSWKMBDHVN")
+
+
+def clean_sequence(raw: str) -> tuple[str, list[str]]:
+    """Maak er ACGTN van en vertel wat er onderweg is aangepast."""
+    tekens = str(raw).upper()
+    seq: list[str] = []
+    u_gezien = False
+    vervangen: set[str] = set()
+    genegeerd: set[str] = set()
+
+    for c in tekens:
+        if c.isspace() or c.isdigit():
+            continue                      # regelnummers en uitlijning
+        if c == "U":
+            seq.append("T")
+            u_gezien = True
+        elif c in "ACGTN":
+            seq.append(c)
+        elif c in IUPAC:
+            seq.append("N")               # degeneratiecode: als onbekend tellen
+            vervangen.add(c)
+        else:
+            genegeerd.add(c)
+
+    waarschuwingen: list[str] = []
+    if u_gezien:
+        waarschuwingen.append("U gelezen als T (RNA-invoer)")
+    if vervangen:
+        waarschuwingen.append("degeneratiecodes als N gelezen: "
+                              + " ".join(sorted(vervangen)))
+    if genegeerd:
+        waarschuwingen.append("onverwachte tekens weggelaten: "
+                              + " ".join(sorted(genegeerd)))
+    return "".join(seq), waarschuwingen
+
+
+def read_fasta(path: str) -> list[tuple[str, str, list[str]]]:
+    """Lees FASTA of platte sequentie; geeft (naam, sequentie, waarschuwingen)."""
+    records: list[tuple[str, list[str]]] = []
+    with open(path) as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                naam = line[1:].split()[0] if line[1:].split() else "seq"
+                records.append((naam, []))
+            else:
+                if not records:
+                    records.append(("seq", []))
+                records[-1][1].append(line)
+
+    uit = []
+    for naam, stukken in records:
+        seq, waarschuwingen = clean_sequence("".join(stukken))
+        uit.append((naam, seq, waarschuwingen))
+    return uit
+
+
+# ======================================================================
 # design.py
 # LAMP-primerdesign (F3, F2/F1c -> FIP, B1c/B2 -> BIP, B3, LF, LB).
 #
@@ -1085,6 +1156,14 @@ def _run_once(seq: str, lamp_st: LampSettings, cr_st: CrisprSettings, top: int,
 
 
 
+# De regio's F1 en B1 liggen op de plus-streng, maar de primer die eruit volgt
+# is het omgekeerd complement. Overal F1c/B1c noemen, net als in de webversie.
+LABELS = {"F1": "F1c", "B1": "B1c"}
+
+
+def label(naam: str) -> str:
+    return LABELS.get(naam, naam)
+
 
 def _row(label: str, start: int, end: int, strand: str, seq: str,
          tm: float | None, gc: float | None) -> str:
@@ -1105,7 +1184,7 @@ def set_to_text(s: LampSet, index: int = 1, seq_name: str = "target",
     L.append("")
     L.append("  -- bindingsregio's op de plus-streng --")
     for o in s.oligos():
-        L.append(_row(o.name, o.start, o.end, o.strand, o.seq, o.tm, o.gc))
+        L.append(_row(label(o.name), o.start, o.end, o.strand, o.seq, o.tm, o.gc))
     L.append("")
     L.append("  -- te bestellen oligo's --")
     L.append(f"  F3   {s.f3.seq}")
@@ -1181,7 +1260,8 @@ def to_json(sets: list[LampSet], seq_name: str = "target") -> str:
             "core": {"start": s.core[0] + 1, "end": s.core[1],
                      "length": s.core[1] - s.core[0]},
             "coordinates": "1-based, inclusief begin en eind",
-            "regions": [{**o.to_dict(), "start": o.start + 1}
+            "regions": [{**o.to_dict(), "name": label(o.name),
+                         "start": o.start + 1}
                         for o in s.oligos()],
             "primers": {
                 "F3": s.f3.seq, "B3": s.b3.seq,
@@ -1203,22 +1283,6 @@ def to_json(sets: list[LampSet], seq_name: str = "target") -> str:
 
 
 
-
-
-def read_fasta(path: str) -> list[tuple[str, str]]:
-    recs: list[tuple[str, list[str]]] = []
-    with open(path) as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            if line.startswith(">"):
-                recs.append((line[1:].split()[0] or "seq", []))
-            else:
-                if not recs:
-                    recs.append(("seq", []))
-                recs[-1][1].append(line)
-    return [(n, "".join(p).upper().replace(" ", "")) for n, p in recs]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1293,27 +1357,29 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     if args.seq:
-        records = [("cli-seq", args.seq.upper())]
+        seq, waarschuwingen = clean_sequence(args.seq)
+        records = [("cli-seq", seq, waarschuwingen)]
     elif args.input:
         records = read_fasta(args.input)
     else:
         data = sys.stdin.read()
         if data.lstrip().startswith(">"):
-            import io
-            recs: list[tuple[str, str]] = []
-            name, parts = "seq", []
+            stukken: list[tuple[str, list[str]]] = []
             for line in data.splitlines():
                 if line.startswith(">"):
-                    if parts:
-                        recs.append((name, "".join(parts)))
-                    name, parts = line[1:].split()[0], []
+                    deel = line[1:].split()
+                    stukken.append((deel[0] if deel else "seq", []))
                 elif line.strip():
-                    parts.append(line.strip())
-            if parts:
-                recs.append((name, "".join(parts)))
-            records = [(n, s.upper()) for n, s in recs]
+                    if not stukken:
+                        stukken.append(("seq", []))
+                    stukken[-1][1].append(line.strip())
+            records = []
+            for naam, regels in stukken:
+                seq, waarschuwingen = clean_sequence("".join(regels))
+                records.append((naam, seq, waarschuwingen))
         else:
-            records = [("stdin", "".join(data.split()).upper())]
+            seq, waarschuwingen = clean_sequence(data)
+            records = [("stdin", seq, waarschuwingen)]
 
     if not records:
         print("geen sequentie gevonden", file=sys.stderr)
@@ -1374,12 +1440,9 @@ def main(argv: list[str] | None = None) -> int:
                   f"voor een one-pot reactie.", file=sys.stderr)
 
     exit_code = 0
-    for name, seq in records:
-        bad = set(seq) - set("ACGTN")
-        if bad:
-            print(f"{name}: onverwachte tekens genegeerd: "
-                  f"{''.join(sorted(bad))}", file=sys.stderr)
-            seq = "".join(b if b in "ACGTN" else "N" for b in seq)
+    for name, seq, waarschuwingen in records:
+        for w in waarschuwingen:
+            print(f"{name}: {w}", file=sys.stderr)
         if len(seq) < 150:
             print(f"{name}: sequentie te kort ({len(seq)} nt) voor LAMP",
                   file=sys.stderr)

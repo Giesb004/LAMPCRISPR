@@ -8,23 +8,8 @@ import sys
 from . import crispr as cr
 from . import report
 from .design import Settings as LampSettings
+from .seqio import clean_sequence, read_fasta
 from .pipeline import constrain, run_with_notes
-
-
-def read_fasta(path: str) -> list[tuple[str, str]]:
-    recs: list[tuple[str, list[str]]] = []
-    with open(path) as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            if line.startswith(">"):
-                recs.append((line[1:].split()[0] or "seq", []))
-            else:
-                if not recs:
-                    recs.append(("seq", []))
-                recs[-1][1].append(line)
-    return [(n, "".join(p).upper().replace(" ", "")) for n, p in recs]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -99,27 +84,29 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     if args.seq:
-        records = [("cli-seq", args.seq.upper())]
+        seq, waarschuwingen = clean_sequence(args.seq)
+        records = [("cli-seq", seq, waarschuwingen)]
     elif args.input:
         records = read_fasta(args.input)
     else:
         data = sys.stdin.read()
         if data.lstrip().startswith(">"):
-            import io
-            recs: list[tuple[str, str]] = []
-            name, parts = "seq", []
+            stukken: list[tuple[str, list[str]]] = []
             for line in data.splitlines():
                 if line.startswith(">"):
-                    if parts:
-                        recs.append((name, "".join(parts)))
-                    name, parts = line[1:].split()[0], []
+                    deel = line[1:].split()
+                    stukken.append((deel[0] if deel else "seq", []))
                 elif line.strip():
-                    parts.append(line.strip())
-            if parts:
-                recs.append((name, "".join(parts)))
-            records = [(n, s.upper()) for n, s in recs]
+                    if not stukken:
+                        stukken.append(("seq", []))
+                    stukken[-1][1].append(line.strip())
+            records = []
+            for naam, regels in stukken:
+                seq, waarschuwingen = clean_sequence("".join(regels))
+                records.append((naam, seq, waarschuwingen))
         else:
-            records = [("stdin", "".join(data.split()).upper())]
+            seq, waarschuwingen = clean_sequence(data)
+            records = [("stdin", seq, waarschuwingen)]
 
     if not records:
         print("geen sequentie gevonden", file=sys.stderr)
@@ -180,12 +167,9 @@ def main(argv: list[str] | None = None) -> int:
                   f"voor een one-pot reactie.", file=sys.stderr)
 
     exit_code = 0
-    for name, seq in records:
-        bad = set(seq) - set("ACGTN")
-        if bad:
-            print(f"{name}: onverwachte tekens genegeerd: "
-                  f"{''.join(sorted(bad))}", file=sys.stderr)
-            seq = "".join(b if b in "ACGTN" else "N" for b in seq)
+    for name, seq, waarschuwingen in records:
+        for w in waarschuwingen:
+            print(f"{name}: {w}", file=sys.stderr)
         if len(seq) < 150:
             print(f"{name}: sequentie te kort ({len(seq)} nt) voor LAMP",
                   file=sys.stderr)
