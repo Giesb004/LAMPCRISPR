@@ -140,13 +140,23 @@ h1 { font-size: 20px; letter-spacing: -.01em; }
 
 /* ---- formulier ---- */
 .eyebrow {
+  font-family: var(--sans);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -.005em;
+  color: var(--fg);
+  margin-bottom: 10px;
+}
+.subhead {
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 10px;
   letter-spacing: .09em;
   text-transform: uppercase;
   color: var(--fg-dim);
-  margin-bottom: 7px;
+  margin-bottom: 6px;
 }
+.group { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 15px; }
+.group:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
 label { display: block; font-size: 12px; color: var(--fg-dim); margin-bottom: 3px; }
 textarea, input, select, button {
   font-family: inherit;
@@ -182,7 +192,8 @@ textarea:focus-visible, input:focus-visible, select:focus-visible, button:focus-
 .row { display: grid; gap: 8px; margin-bottom: 10px; }
 .row.two { grid-template-columns: 1fr 1fr; }
 .row.three { grid-template-columns: 1fr 1fr 1fr; }
-.hintline { font-family: var(--mono); font-size: 11px; color: var(--fg-dim); line-height: 1.35; }
+.hintline { font-family: var(--mono); font-size: 11px; color: var(--fg-dim); line-height: 1.5; }
+.hintline b { color: var(--fg); font-weight: 600; }
 .enz-note { font-size: 11.5px; color: var(--fg-dim); margin: -4px 0 10px; }
 .seqmeta {
   display: flex;
@@ -223,14 +234,31 @@ details.adv { border-top: 1px solid var(--line-soft); margin-top: 12px; padding-
 details.adv summary { cursor: pointer; font-size: 12px; color: var(--accent); font-weight: 500; }
 details.adv[open] summary { margin-bottom: 10px; }
 fieldset { border: 0; padding: 0; margin: 0 0 12px; }
-fieldset legend { padding: 0; font-family: var(--mono); font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase; color: var(--fg-dim); margin-bottom: 6px; }
+fieldset legend { padding: 0; font-size: 12.5px; font-weight: 600; color: var(--fg); margin-bottom: 7px; }
 .radios { display: grid; gap: 4px; }
 .radios label { display: flex; gap: 7px; align-items: flex-start; font-size: 12.5px; color: var(--fg); margin: 0; cursor: pointer; }
 .radios input { margin-top: 3px; flex: none; }
 .radios span.hint { color: var(--fg-dim); font-size: 11.5px; }
 
 /* ---- meldingen ---- */
-.notes { display: grid; gap: 6px; margin-bottom: 16px; }
+.notes { display: grid; gap: 6px; margin-bottom: 10px; }
+.factbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 20px;
+  align-items: baseline;
+  margin-bottom: 16px;
+  padding: 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--fg-dim);
+  font-variant-numeric: tabular-nums;
+}
+.factbar span { white-space: nowrap; }
+.factbar b { color: var(--fg); font-weight: 600; }
 .note {
   border: 1px solid var(--line);
   border-left: 3px solid var(--fg-dim);
@@ -252,12 +280,12 @@ fieldset legend { padding: 0; font-family: var(--mono); font-size: 10.5px; lette
   gap: 8px 16px;
   align-items: baseline;
   justify-content: space-between;
-  padding: 11px 14px;
+  padding: 13px 16px;
   border-bottom: 1px solid var(--line);
   background: var(--panel-2);
   border-radius: var(--radius) var(--radius) 0 0;
 }
-.set h2 { font-size: 15px; }
+.set h2 { font-size: 17px; letter-spacing: -.01em; }
 .stats {
   display: flex;
   gap: 14px;
@@ -267,7 +295,7 @@ fieldset legend { padding: 0; font-family: var(--mono); font-size: 10.5px; lette
   color: var(--fg-dim);
   font-variant-numeric: tabular-nums;
 }
-.stats b { color: var(--fg); font-weight: 500; }
+.stats b { color: var(--fg); font-weight: 600; }
 .badge {
   font-family: var(--mono);
   font-size: 10.5px;
@@ -278,7 +306,7 @@ fieldset legend { padding: 0; font-family: var(--mono); font-size: 10.5px; lette
 }
 .badge.core { color: var(--c-cr); }
 .badge.loop { color: var(--warn); }
-.section { padding: 13px 14px; border-top: 1px solid var(--line-soft); }
+.section { padding: 15px 16px; border-top: 1px solid var(--line-soft); }
 .section:first-of-type { border-top: 0; }
 
 /* ---- tabel ---- */
@@ -402,6 +430,7 @@ footer.foot li { margin-bottom: 3px; }
     <!-- ================= invoer ================= -->
     <form class="panel side" id="form" autocomplete="off">
       <div class="pad">
+        <div class="group">
         <div class="eyebrow">Target</div>
         <label for="seq">Sequentie (FASTA of platte DNA-tekst)</label>
         <textarea id="seq" spellcheck="false" placeholder="&gt;mijn_target&#10;ACGTACGT..."></textarea>
@@ -418,18 +447,22 @@ footer.foot li { margin-bottom: 3px; }
           </div>
         </div>
 
-        <div class="eyebrow" style="margin-top:4px">Reactie</div>
-        <div class="row two">
-          <div>
+        </div>
+
+        <div class="group">
+        <div class="eyebrow">Reactie</div>
+        <div class="row">
+          <div style="max-width:150px">
             <label for="reactemp">LAMP-temperatuur (&deg;C)</label>
             <input type="number" id="reactemp" value="65" min="45" max="75" step="1">
           </div>
-          <div style="align-self:end">
-            <div class="hintline" id="tmhint"></div>
-          </div>
+          <div class="hintline" id="tmhint"></div>
         </div>
 
-        <div class="eyebrow" style="margin-top:4px">CRISPR</div>
+        </div>
+
+        <div class="group">
+        <div class="eyebrow">CRISPR</div>
         <div class="row">
           <div>
             <label for="enzyme">Enzym</label>
@@ -477,6 +510,10 @@ footer.foot li { margin-bottom: 3px; }
           </div>
         </fieldset>
 
+        </div>
+
+        <div class="group">
+        <div class="eyebrow">Resultaten</div>
         <div class="row two">
           <div>
             <label for="top">Aantal sets</label>
@@ -492,10 +529,12 @@ footer.foot li { margin-bottom: 3px; }
           </div>
         </div>
 
+        </div>
+
         <details class="adv" id="adv">
           <summary>Criteria en condities</summary>
 
-          <div class="eyebrow">Tm-vensters (&deg;C)</div>
+          <div class="subhead">Tm-vensters (&deg;C)</div>
           <div class="hintline" style="margin:-3px 0 8px">Deze schuiven mee met de LAMP-temperatuur. Pas je ze hier met de hand aan, dan blijft die aanpassing staan tot je de temperatuur wijzigt.</div>
           <div class="row three">
             <div><label for="tmouter">F3 / B3</label><input type="text" id="tmouter" value="58-63"></div>
@@ -507,7 +546,7 @@ footer.foot li { margin-bottom: 3px; }
             <div><label for="gc">Primer GC%</label><input type="text" id="gc" value="40-65"></div>
           </div>
 
-          <div class="eyebrow">Lengtes (nt)</div>
+          <div class="subhead">Lengtes (nt)</div>
           <div class="row three">
             <div><label for="lenouter">F3 / B3</label><input type="text" id="lenouter" value="17-22"></div>
             <div><label for="lenmid">F2 / B2</label><input type="text" id="lenmid" value="18-22"></div>
@@ -518,7 +557,7 @@ footer.foot li { margin-bottom: 3px; }
             <div><label for="dgend">3'-eind &Delta;G max</label><input type="number" id="dgend" value="-3.5" step="0.5"></div>
           </div>
 
-          <div class="eyebrow">Afstanden (nt)</div>
+          <div class="subhead">Afstanden (nt)</div>
           <div class="row two">
             <div><label for="f2f1">F2 &rarr; F1c</label><input type="text" id="f2f1" value="40-68"></div>
             <div><label for="gapf3">gat F3 &rarr; F2</label><input type="text" id="gapf3" value="0-25"></div>
@@ -529,7 +568,7 @@ footer.foot li { margin-bottom: 3px; }
             <div><label for="maxf3b3">F3 &rarr; B3 max</label><input type="number" id="maxf3b3" value="300"></div>
           </div>
 
-          <div class="eyebrow">Condities voor de Tm-berekening</div>
+          <div class="subhead">Condities voor de Tm-berekening</div>
           <div class="row three">
             <div><label for="na">Na&#8314; (mM)</label><input type="number" id="na" value="50" step="5"></div>
             <div><label for="mg">Mg&sup2;&#8314; (mM)</label><input type="number" id="mg" value="0" step="1"></div>
@@ -554,6 +593,7 @@ footer.foot li { margin-bottom: 3px; }
     <!-- ================= resultaten ================= -->
     <div style="min-width:0">
       <div class="notes" id="notes"></div>
+      <div class="factbar" id="facts" hidden></div>
       <div id="results"><div class="panel"><div class="empty">Nog geen resultaten.</div></div></div>
 
       <footer class="foot">
@@ -678,9 +718,10 @@ footer.foot li { margin-bottom: 3px; }
   }
 
   function updateTmHint() {
-    $('tmhint').textContent = 'Tm-vensters: F1c/B1c ' + $('tminner').value +
-      ', F2/B2 ' + $('tmmid').value + ', F3/B3 ' + $('tmouter').value +
-      ', LF/LB ' + $('tmloop').value;
+    $('tmhint').innerHTML = 'Tm-vensters schuiven mee &mdash; F1c/B1c <b>' +
+      $('tminner').value + '</b>&nbsp; F2/B2 <b>' + $('tmmid').value +
+      '</b>&nbsp; F3/B3 <b>' + $('tmouter').value + '</b>&nbsp; LF/LB <b>' +
+      $('tmloop').value + '</b>';
   }
 
   function enzymeInfo() {
@@ -753,7 +794,7 @@ footer.foot li { margin-bottom: 3px; }
   function run() {
     var inp = currentInput();
     if (inp.seq.length < 60) {
-      showNotes([{ kind: 'bad', text: 'Te weinig sequentie om iets te ontwerpen. Plak een target van minstens ~250 nt.' }]);
+      showNotes([{ kind: 'bad', text: 'Te weinig sequentie om iets te ontwerpen. Plak een target van minstens ~250 nt.' }], []);
       $('results').innerHTML = '<div class="panel"><div class="empty">Nog geen resultaten.</div></div>';
       return;
     }
@@ -798,7 +839,7 @@ footer.foot li { margin-bottom: 3px; }
     if (!data || data.id !== runId) return;
     busy(false);
     if (!data.ok) {
-      showNotes([{ kind: 'bad', text: 'Er ging iets mis bij het rekenen: ' + data.error }]);
+      showNotes([{ kind: 'bad', text: 'Er ging iets mis bij het rekenen: ' + data.error }], []);
       return;
     }
     state.res = data.sets;
@@ -806,7 +847,7 @@ footer.foot li { margin-bottom: 3px; }
   }
 
   // ---------------- meldingen ----------------
-  function showNotes(list) {
+  function showNotes(list, facts) {
     var box = $('notes');
     box.innerHTML = '';
     list.forEach(function (n) {
@@ -815,6 +856,14 @@ footer.foot li { margin-bottom: 3px; }
       d.innerHTML = n.text;
       box.appendChild(d);
     });
+    var fb = $('facts');
+    fb.innerHTML = '';
+    (facts || []).forEach(function (t) {
+      var sp = document.createElement('span');
+      sp.innerHTML = t;
+      fb.appendChild(sp);
+    });
+    fb.hidden = !(facts && facts.length);
   }
 
   function render(data) {
@@ -843,18 +892,20 @@ footer.foot li { margin-bottom: 3px; }
 
     if (!data.sets.length) {
       notes.push({ kind: 'bad', text: 'Geen enkele set gevonden die aan de eisen voldoet. Probeer het GC-venster of de Tm-vensters te verruimen, het amplicon groter toe te staan, of zet "Waar mag het crRNA liggen" op "core of loop-regio".' });
-      showNotes(notes);
+      showNotes(notes, []);
       $('results').innerHTML = '<div class="panel"><div class="empty">Geen resultaten.</div></div>';
       return;
     }
 
-    var corePref = placement().preferCore;
-    if (corePref) {
-      notes.push({ kind: 'info', text: 'Core-regio afgedwongen op minstens <strong>' + E.effectiveCoreMin(state.crSt) + ' nt</strong> (PAM ' + state.crSt.pam + ' + spacer tot ' + state.crSt.spacer_len[1] + ' nt), zodat het crRNA tussen F1c en B1c past.' });
+    var facts = [];
+    facts.push('<b>' + data.sets.length + ' set' + (data.sets.length > 1 ? 's' : '') + '</b> gevonden');
+    facts.push('LAMP <b>' + temp + ' &deg;C</b>');
+    facts.push('Tm F1c/B1c <b>' + $('tminner').value + '</b>, F2/B2 <b>' + $('tmmid').value + '</b>');
+    if (placement().preferCore) {
+      facts.push('core <b>&ge; ' + E.effectiveCoreMin(state.crSt) + ' nt</b> voor PAM ' + state.crSt.pam + '+spacer');
     }
-    notes.push({ kind: 'info', text: 'LAMP-temperatuur <strong>' + temp + ' &deg;C</strong>; Tm-vensters daarop afgestemd (F1c/B1c ' + $('tminner').value + ', F2/B2 ' + $('tmmid').value + ').' });
-    notes.push({ kind: 'info', text: data.sets.length + ' set' + (data.sets.length > 1 ? 's' : '') + ' gevonden in ' + data.ms + ' ms. Lagere score is beter.' });
-    showNotes(notes);
+    facts.push(data.ms + ' ms');
+    showNotes(notes, facts);
 
     var box = $('results');
     box.innerHTML = '';
@@ -882,7 +933,7 @@ footer.foot li { margin-bottom: 3px; }
     left.appendChild(el('h2', null, 'Set ' + (idx + 1)));
     var stats = el('div', 'stats');
     stats.innerHTML =
-      'score <b>' + s.penalty.toFixed(2) + '</b>' +
+      '<span title="lagere score is beter">score <b>' + s.penalty.toFixed(2) + '</b></span>' +
       '<span>F3&ndash;B3 <b>' + (off(s.amplicon[0]) + 1) + '&ndash;' + off(s.amplicon[1]) + '</b> (' + (s.amplicon[1] - s.amplicon[0]) + ' bp)</span>' +
       '<span>F2&ndash;B2 <b>' + (s.b2.end - s.f2.start) + ' bp</b></span>' +
       '<span>core <b>' + (s.core[1] - s.core[0]) + ' bp</b></span>';
