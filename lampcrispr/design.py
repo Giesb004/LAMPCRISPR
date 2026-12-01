@@ -74,6 +74,13 @@ class Settings:
     per_pos: int = 8                  # lengtevarianten per ankerpositie
     max_sets: int = 1500   # kandidaten die doorgaan naar de crRNA-stap
     dedupe_grid: int = 4   # rastermaat voor de voorselectie (nt)
+    min_separation: int = 40  # getoonde sets moeten zo ver uit elkaar liggen
+    # Drempels voor dimeren en hairpins, gemeten als p90 over 41 gepubliceerde
+    # sets: daaronder zit 10% van wat aantoonbaar werkt. Melden, niet afkeuren.
+    dimer_warn_dg: float = -12.0
+    hairpin_warn_dg: float = -7.0
+    dimer_penalty_from: float = -7.5   # mediaan van de gepubliceerde praktijk
+    hairpin_penalty_from: float = -5.2
     loop_penalty: float = 6.0         # straf per ontbrekende loop-primer
     want_loops: int = 2               # 2 = LF en LB gewenst, 1 = minstens een, 0 = optioneel
 
@@ -342,6 +349,7 @@ class LampSet:
     penalty: float
     crispr: list = field(default_factory=list)
     crispr_best: object | None = None
+    duplex: dict = field(default_factory=dict)
 
     # ---- afgeleide primers -------------------------------------------
     @property
@@ -448,20 +456,17 @@ def _dedupe_grid(sets: list[LampSet], bucket: int,
     return out
 
 
-def diversify(sets: list[LampSet], limit: int, min_shift: int = 5,
-               min_diff: int = 3) -> list[LampSet]:
-    """Houd alleen sets over die op >=min_diff ankers echt verschillen."""
+def diversify(sets: list[LampSet], limit: int,
+              min_separation: int = 40) -> list[LampSet]:
+    """Houd per plek in de sequentie de best scorende set over.
+
+    Twintig sets die allemaal binnen een paar nt van elkaar liggen zijn geen
+    twintig keuzes maar een handvol met ruis eromheen. Een set telt hier pas
+    als eigen optie als hij minstens `min_separation` nt verschoven ligt.
+    """
     kept: list[LampSet] = []
     for s in sets:
-        key = _anchors(s)
-        too_close = False
-        for k in kept:
-            diff = sum(1 for a, b in zip(key, _anchors(k))
-                       if abs(a - b) >= min_shift)
-            if diff < min_diff:
-                too_close = True
-                break
-        if too_close:
+        if any(abs(s.f2.start - k.f2.start) < min_separation for k in kept):
             continue
         kept.append(s)
         if len(kept) >= limit:

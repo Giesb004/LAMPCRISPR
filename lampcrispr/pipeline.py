@@ -6,6 +6,7 @@ from dataclasses import replace
 
 from . import crispr as cr
 from .design import LampSet, Settings as LampSettings, design, diversify
+from .thermo import dimer_dg, hairpin_dg
 
 
 def effective_core_min(cr_st: cr.Settings) -> int:
@@ -120,6 +121,37 @@ def constrain(lamp_st: LampSettings, cr_st: cr.Settings,
     return lamp_st
 
 
+def check_duplexes(s: LampSet, st: LampSettings) -> dict:
+    """Kijk of de oligo's die je bestelt aan elkaar of aan zichzelf plakken.
+
+    Gerekend met de echte oligo's, dus FIP en BIP als geheel: dat is wat er in
+    de buis zit. De uitkomst wordt gemeld en weegt mee in de score, maar keurt
+    nooit af: de mediaan van 41 gepubliceerde, werkende sets zit al op -7,5
+    kcal/mol, dus wie daarop afkeurt gooit werkende sets weg.
+    """
+    buis = {"F3": s.f3.seq, "B3": s.b3.seq, "FIP": s.fip, "BIP": s.bip}
+    if s.lf:
+        buis["LF"] = s.lf.seq
+    if s.lb:
+        buis["LB"] = s.lb.seq
+
+    ergste_3p, paar_3p = 0.0, ""
+    for i, a in enumerate(buis):
+        for b in list(buis)[i:]:
+            _, p3 = dimer_dg(buis[a], buis[b])
+            if p3 < ergste_3p:
+                ergste_3p, paar_3p = p3, f"{a}+{b}"
+    ergste_hp, hp_naam = 0.0, ""
+    for naam, oligo in buis.items():
+        h = hairpin_dg(oligo)
+        if h < ergste_hp:
+            ergste_hp, hp_naam = h, naam
+    return {"dimer_dg": round(ergste_3p, 2), "dimer_paar": paar_3p,
+            "hairpin_dg": round(ergste_hp, 2), "hairpin_oligo": hp_naam,
+            "dimer_waarschuwing": ergste_3p < st.dimer_warn_dg,
+            "hairpin_waarschuwing": ergste_hp < st.hairpin_warn_dg}
+
+
 def _run_once(seq: str, lamp_st: LampSettings, cr_st: cr.Settings, top: int,
               require_crrna: bool, placement: str) -> list[LampSet]:
     lamp_st = constrain(lamp_st, cr_st, placement)
@@ -152,6 +184,20 @@ def _run_once(seq: str, lamp_st: LampSettings, cr_st: cr.Settings, top: int,
     scored.sort(key=lambda t: t[0])
     for pen, s in scored:
         s.penalty = pen
-    # pas nu uitdunnen, zodat sets die elkaar sterk lijken niet allemaal
-    # bovenaan komen, maar wel eerst eerlijk op hun eindscore zijn beoordeeld
-    return diversify([s for _, s in scored], top)
+
+    # Eerst uitdunnen op plek, zodat elke getoonde set een eigen keuze is en
+    # geen verschoven variant van de vorige.
+    kandidaten = diversify([s for _, s in scored], top * 3,
+                           lamp_st.min_separation)
+
+    # Dimeren en hairpins zijn te duur om over duizenden sets te rekenen, dus
+    # pas hier, over de overgebleven kandidaten; daarna nog een keer sorteren.
+    uit = []
+    for s in kandidaten:
+        s.duplex = check_duplexes(s, lamp_st)
+        straf = (max(0.0, -s.duplex["dimer_dg"] + lamp_st.dimer_penalty_from) * 0.25
+                 + max(0.0, -s.duplex["hairpin_dg"] + lamp_st.hairpin_penalty_from) * 0.25)
+        s.penalty = round(s.penalty + straf, 3)
+        uit.append(s)
+    uit.sort(key=lambda x: x.penalty)
+    return uit[:top]

@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from lampcrispr import crispr as cr                      # noqa: E402
 from lampcrispr.design import Settings as LampSettings   # noqa: E402
 from lampcrispr.pipeline import constrain, run           # noqa: E402
-from lampcrispr.thermo import revcomp, tm                # noqa: E402
+from lampcrispr.thermo import dimer_dg, hairpin_dg, revcomp, tm  # noqa: E402
 from lampcrispr.seqio import clean_sequence              # noqa: E402
 
 
@@ -245,3 +245,38 @@ def test_webversie_schoont_gelijk_op():
         py_seq, py_w = clean_sequence(geval)
         assert py_seq == js_seq, f"{geval!r}: python {py_seq} vs js {js_seq}"
         assert py_w == js_w, f"{geval!r}: meldingen {py_w} vs {js_w}"
+
+
+def test_dimeren_wegen_gc_zwaarder_dan_at():
+    """Vier GC-paren zijn veel stabieler dan vier AT-paren; tellen ziet dat niet."""
+    gc = dimer_dg("GCGCGCGC", "GCGCGCGC")[0]
+    at = dimer_dg("ATATATAT", "ATATATAT")[0]
+    assert gc < at < 0
+    assert gc < 2 * at, "GC hoort ruim twee keer zo stabiel te zijn"
+    assert dimer_dg("AAAAAAAA", "AAAAAAAA") == (0.0, 0.0)
+
+
+def test_hairpin_herkent_een_stam():
+    assert hairpin_dg("GCGCAAAAGCGC") < -5
+    assert hairpin_dg("AAAAAAAAAAAA") == 0.0
+
+
+def test_getoonde_sets_liggen_uit_elkaar():
+    """Sets die een paar nt verschoven zijn, zijn geen aparte keuzes."""
+    st = LampSettings()
+    for s in SETS:
+        for t in SETS:
+            if s is t:
+                continue
+            assert abs(s.f2.start - t.f2.start) >= st.min_separation
+
+
+def test_duplexanalyse_wordt_gerapporteerd():
+    for s in SETS:
+        d = s.duplex
+        assert d and "dimer_dg" in d and "hairpin_dg" in d
+        assert d["dimer_dg"] <= 0 and d["hairpin_dg"] <= 0
+        # de analyse rekent met de oligo's die je bestelt, dus FIP en BIP heel
+        if d["dimer_paar"]:
+            for deel in d["dimer_paar"].split("+"):
+                assert deel in ("F3", "B3", "FIP", "BIP", "LF", "LB")

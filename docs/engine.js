@@ -197,6 +197,81 @@
     return val;
   }
 
+  /* Twee oligo's kunnen aan elkaar plakken. Hoe erg dat is hangt niet af van
+   * het aantal basen maar van de vrije energie: vier GC-paren zijn ruim twee
+   * keer zo stabiel als vier AT-paren. */
+  var PAAR = { AT: 1, TA: 1, GC: 1, CG: 1 };
+
+  function stackDg(a, b) {
+    var beste = 0, huidig = 0, vorigPaar = false;
+    for (var i = 0; i < a.length; i++) {
+      if (PAAR[a.charAt(i) + b.charAt(i)]) {
+        if (vorigPaar) {
+          var v = NN_DG[a.charAt(i - 1) + a.charAt(i)];
+          huidig += (v === undefined ? 0 : v);
+          if (huidig < beste) beste = huidig;
+        } else {
+          huidig = 0;
+        }
+        vorigPaar = true;
+      } else {
+        vorigPaar = false;
+        huidig = 0;
+      }
+    }
+    return beste;
+  }
+
+  /* Sterkste dimeer tussen a en b: [algemeen, met een 3'-eind erbij]. */
+  function dimerDg(a, b, threePrimeWindow) {
+    threePrimeWindow = threePrimeWindow === undefined ? 5 : threePrimeWindow;
+    a = a.toUpperCase();
+    var bRev = b.toUpperCase().split('').reverse().join('');
+    var beste = 0, beste3p = 0;
+    for (var v = -(bRev.length - 1); v < a.length; v++) {
+      var sa = '', sb = '', raakt = false, aantal = 0;
+      for (var i = 0; i < a.length; i++) {
+        var j = i - v;
+        if (j >= 0 && j < bRev.length) {
+          sa += a.charAt(i);
+          sb += bRev.charAt(j);
+          aantal++;
+          if (i >= a.length - threePrimeWindow ||
+              (bRev.length - 1 - j) >= b.length - threePrimeWindow) {
+            raakt = true;
+          }
+        }
+      }
+      if (aantal < 2) continue;
+      var dg = stackDg(sa, sb);
+      if (dg < beste) beste = dg;
+      if (raakt && dg < beste3p) beste3p = dg;
+    }
+    return [rnd(beste, 2), rnd(beste3p, 2)];
+  }
+
+  /* Sterkste haarspeld in een oligo. */
+  function hairpinDg(seq, minLus) {
+    minLus = minLus === undefined ? 3 : minLus;
+    seq = seq.toUpperCase();
+    var beste = 0, n = seq.length;
+    for (var i = 0; i < n; i++) {
+      for (var j = i + minLus + 1; j < n; j++) {
+        var dg = 0, k = 0;
+        while (i - k >= 0 && j + k < n &&
+               PAAR[seq.charAt(i - k) + seq.charAt(j + k)]) {
+          if (k > 0) {
+            var val = NN_DG[seq.charAt(i - k) + seq.charAt(i - k + 1)];
+            dg += (val === undefined ? 0 : val);
+            if (dg < beste) beste = dg;
+          }
+          k++;
+        }
+      }
+    }
+    return rnd(beste, 2);
+  }
+
   // ======================================================================
   // instellingen
   // ======================================================================
@@ -215,6 +290,11 @@
       loop_room_target: 22, dedupe_grid: 4,
       dnac_nM: 250.0, na_mM: 50.0, mg_mM: 0.0, dntp_mM: 0.0,
       per_anchor: 25, per_pos: 8, max_sets: 1500, max_half_sets: 1500,
+      min_separation: 40,
+      /* p90 over 41 gepubliceerde sets: daaronder zit 10% van wat aantoonbaar
+       * werkt. Melden, niet afkeuren. */
+      dimer_warn_dg: -12.0, hairpin_warn_dg: -7.0,
+      dimer_penalty_from: -7.5, hairpin_penalty_from: -5.2,
       loop_penalty: 6.0, want_loops: 2
     };
   }
@@ -566,22 +646,20 @@
     return out;
   }
 
-  function diversify(sets, limit, minShift, minDiff) {
-    minShift = minShift === undefined ? 5 : minShift;
-    minDiff = minDiff === undefined ? 3 : minDiff;
+  /* Houd per plek in de sequentie de best scorende set over. Twintig sets die
+   * allemaal binnen een paar nt van elkaar liggen zijn geen twintig keuzes. */
+  function diversify(sets, limit, minSeparation) {
+    minSeparation = minSeparation === undefined ? 40 : minSeparation;
     var kept = [];
     for (var i = 0; i < sets.length; i++) {
-      var key = anchorsOf(sets[i]);
-      var tooClose = false;
+      var dichtbij = false;
       for (var k = 0; k < kept.length; k++) {
-        var other = anchorsOf(kept[k]);
-        var diff = 0;
-        for (var a = 0; a < key.length; a++) {
-          if (Math.abs(key[a] - other[a]) >= minShift) diff++;
+        if (Math.abs(sets[i].f2.start - kept[k].f2.start) < minSeparation) {
+          dichtbij = true;
+          break;
         }
-        if (diff < minDiff) { tooClose = true; break; }
       }
-      if (tooClose) continue;
+      if (dichtbij) continue;
       kept.push(sets[i]);
       if (kept.length >= limit) break;
     }
@@ -934,6 +1012,33 @@
     return { sets: [], notes: notes, settings: base };
   }
 
+  /* Kijk of de oligo's die je bestelt aan elkaar of aan zichzelf plakken.
+   * Met FIP en BIP als geheel, want dat is wat er in de buis zit. */
+  function checkDuplexes(s, st) {
+    var buis = { F3: s.f3.seq, B3: s.b3.seq, FIP: s.fip, BIP: s.bip };
+    if (s.lf) buis.LF = s.lf.seq;
+    if (s.lb) buis.LB = s.lb.seq;
+    var namen = Object.keys(buis);
+    var ergste3p = 0, paar3p = '';
+    for (var i = 0; i < namen.length; i++) {
+      for (var j = i; j < namen.length; j++) {
+        var p3 = dimerDg(buis[namen[i]], buis[namen[j]])[1];
+        if (p3 < ergste3p) { ergste3p = p3; paar3p = namen[i] + '+' + namen[j]; }
+      }
+    }
+    var ergsteHp = 0, hpNaam = '';
+    for (var k = 0; k < namen.length; k++) {
+      var h = hairpinDg(buis[namen[k]]);
+      if (h < ergsteHp) { ergsteHp = h; hpNaam = namen[k]; }
+    }
+    return {
+      dimer_dg: rnd(ergste3p, 2), dimer_paar: paar3p,
+      hairpin_dg: rnd(ergsteHp, 2), hairpin_oligo: hpNaam,
+      dimer_waarschuwing: ergste3p < st.dimer_warn_dg,
+      hairpin_waarschuwing: ergsteHp < st.hairpin_warn_dg
+    };
+  }
+
   function runOnce(seq, lampSt, crSt, top, requireCrrna, placement) {
     lampSt = constrain(lampSt, crSt, placement);
     var allowCore = placement === 'core';
@@ -970,9 +1075,19 @@
       scored[k][1].penalty = scored[k][0];
       ranked.push(scored[k][1]);
     }
-    // pas nu uitdunnen, zodat sets die elkaar sterk lijken niet allemaal
-    // bovenaan komen, maar wel eerst eerlijk op hun eindscore zijn beoordeeld
-    return diversify(ranked, top);
+    // Eerst uitdunnen op plek, zodat elke getoonde set een eigen keuze is.
+    var kandidaten = diversify(ranked, top * 3, lampSt.min_separation);
+
+    // Dimeren zijn te duur om over duizenden sets te rekenen, dus pas hier.
+    for (var q = 0; q < kandidaten.length; q++) {
+      var kset = kandidaten[q];
+      kset.duplex = checkDuplexes(kset, lampSt);
+      var straf = Math.max(0, -kset.duplex.dimer_dg + lampSt.dimer_penalty_from) * 0.25
+                + Math.max(0, -kset.duplex.hairpin_dg + lampSt.hairpin_penalty_from) * 0.25;
+      kset.penalty = rnd(kset.penalty + straf, 3);
+    }
+    kandidaten.sort(function (a, b) { return a.penalty - b.penalty; });
+    return kandidaten.slice(0, top);
   }
 
   // ======================================================================
@@ -1028,6 +1143,7 @@
     crisprForEnzyme: crisprForEnzyme, ENZYMES: ENZYMES,
     UI_ENZYMES: UI_ENZYMES,
     windowsForTemp: windowsForTemp, PLACEMENTS: PLACEMENTS,
+    dimerDg: dimerDg, hairpinDg: hairpinDg, checkDuplexes: checkDuplexes,
     constrain: constrain,
     candidates: candidates, design: design, setOligos: setOligos,
     findSites: findSites, annotateForLampSet: annotateForLampSet,

@@ -137,3 +137,91 @@ def max_self_complement(seq: str, min_len: int = 4) -> int:
                     best = cur[j]
         prev = cur
     return best if best >= min_len else 0
+
+
+# ---------------------------------------------------------------------------
+# Dimeren en hairpins
+# ---------------------------------------------------------------------------
+# Twee oligo's kunnen aan elkaar plakken. Hoe erg dat is hangt niet af van het
+# aantal basen maar van de vrije energie: vier GC-paren zijn ruim twee keer zo
+# stabiel als vier AT-paren. Daarom wordt hier de dG37 van de best passende
+# uitlijning berekend met dezelfde nearest-neighbour parameters als de Tm.
+
+def _stack_dg(a: str, b: str) -> float:
+    """dG37 van een uitlijning waarin a[i] tegenover b[i] staat.
+
+    b is al omgedraaid, zodat posities recht tegenover elkaar liggen. Alleen
+    aaneengesloten stukken echte paren tellen mee; een mismatch breekt de
+    stapeling af.
+    """
+    paar = {("A", "T"), ("T", "A"), ("G", "C"), ("C", "G")}
+    beste = 0.0
+    huidig = 0.0
+    vorig_paar = False
+    for i in range(len(a)):
+        if (a[i], b[i]) in paar:
+            if vorig_paar:
+                huidig += NN_DG.get(a[i - 1] + a[i], 0.0)
+                beste = min(beste, huidig)
+            else:
+                huidig = 0.0
+            vorig_paar = True
+        else:
+            vorig_paar = False
+            huidig = 0.0
+    return beste
+
+
+def dimer_dg(a: str, b: str, three_prime_window: int = 5) -> tuple[float, float]:
+    """Sterkste dimeer tussen a en b.
+
+    Geeft (dG van de sterkste uitlijning, dG van de sterkste uitlijning die
+    het 3'-eind van a of b betrekt). Dat tweede getal is het belangrijkst: een
+    dimeer waarbij een 3'-eind vastzit kan verlengd worden en kost je reactie.
+    """
+    a = a.upper()
+    b_rev = b.upper()[::-1]
+    beste = 0.0
+    beste_3p = 0.0
+    for verschuiving in range(-(len(b_rev) - 1), len(a)):
+        stuk_a = []
+        stuk_b = []
+        posities = []
+        for i in range(len(a)):
+            j = i - verschuiving
+            if 0 <= j < len(b_rev):
+                stuk_a.append(a[i])
+                stuk_b.append(b_rev[j])
+                posities.append((i, len(b_rev) - 1 - j))
+        if len(stuk_a) < 2:
+            continue
+        dg = _stack_dg("".join(stuk_a), "".join(stuk_b))
+        if dg < beste:
+            beste = dg
+        # betrekt deze uitlijning een 3'-eind?
+        raakt_3p = any(i >= len(a) - three_prime_window
+                       or j >= len(b) - three_prime_window
+                       for i, j in posities)
+        if raakt_3p and dg < beste_3p:
+            beste_3p = dg
+    return round(beste, 2), round(beste_3p, 2)
+
+
+def hairpin_dg(seq: str, min_lus: int = 3) -> float:
+    """Sterkste haarspeld in een oligo: dG37 van de stam."""
+    seq = seq.upper()
+    paar = {("A", "T"), ("T", "A"), ("G", "C"), ("C", "G")}
+    beste = 0.0
+    n = len(seq)
+    for i in range(n):
+        for j in range(i + min_lus + 1, n):
+            # stam vanaf i naar links en vanaf j naar rechts
+            dg = 0.0
+            k = 0
+            while i - k >= 0 and j + k < n and (seq[i - k], seq[j + k]) in paar:
+                if k > 0:
+                    dg += NN_DG.get(seq[i - k] + seq[i - k + 1], 0.0)
+                    if dg < beste:
+                        beste = dg
+                k += 1
+    return round(beste, 2)

@@ -164,6 +164,94 @@ def max_self_complement(seq: str, min_len: int = 4) -> int:
     return best if best >= min_len else 0
 
 
+# ---------------------------------------------------------------------------
+# Dimeren en hairpins
+# ---------------------------------------------------------------------------
+# Twee oligo's kunnen aan elkaar plakken. Hoe erg dat is hangt niet af van het
+# aantal basen maar van de vrije energie: vier GC-paren zijn ruim twee keer zo
+# stabiel als vier AT-paren. Daarom wordt hier de dG37 van de best passende
+# uitlijning berekend met dezelfde nearest-neighbour parameters als de Tm.
+
+def _stack_dg(a: str, b: str) -> float:
+    """dG37 van een uitlijning waarin a[i] tegenover b[i] staat.
+
+    b is al omgedraaid, zodat posities recht tegenover elkaar liggen. Alleen
+    aaneengesloten stukken echte paren tellen mee; een mismatch breekt de
+    stapeling af.
+    """
+    paar = {("A", "T"), ("T", "A"), ("G", "C"), ("C", "G")}
+    beste = 0.0
+    huidig = 0.0
+    vorig_paar = False
+    for i in range(len(a)):
+        if (a[i], b[i]) in paar:
+            if vorig_paar:
+                huidig += NN_DG.get(a[i - 1] + a[i], 0.0)
+                beste = min(beste, huidig)
+            else:
+                huidig = 0.0
+            vorig_paar = True
+        else:
+            vorig_paar = False
+            huidig = 0.0
+    return beste
+
+
+def dimer_dg(a: str, b: str, three_prime_window: int = 5) -> tuple[float, float]:
+    """Sterkste dimeer tussen a en b.
+
+    Geeft (dG van de sterkste uitlijning, dG van de sterkste uitlijning die
+    het 3'-eind van a of b betrekt). Dat tweede getal is het belangrijkst: een
+    dimeer waarbij een 3'-eind vastzit kan verlengd worden en kost je reactie.
+    """
+    a = a.upper()
+    b_rev = b.upper()[::-1]
+    beste = 0.0
+    beste_3p = 0.0
+    for verschuiving in range(-(len(b_rev) - 1), len(a)):
+        stuk_a = []
+        stuk_b = []
+        posities = []
+        for i in range(len(a)):
+            j = i - verschuiving
+            if 0 <= j < len(b_rev):
+                stuk_a.append(a[i])
+                stuk_b.append(b_rev[j])
+                posities.append((i, len(b_rev) - 1 - j))
+        if len(stuk_a) < 2:
+            continue
+        dg = _stack_dg("".join(stuk_a), "".join(stuk_b))
+        if dg < beste:
+            beste = dg
+        # betrekt deze uitlijning een 3'-eind?
+        raakt_3p = any(i >= len(a) - three_prime_window
+                       or j >= len(b) - three_prime_window
+                       for i, j in posities)
+        if raakt_3p and dg < beste_3p:
+            beste_3p = dg
+    return round(beste, 2), round(beste_3p, 2)
+
+
+def hairpin_dg(seq: str, min_lus: int = 3) -> float:
+    """Sterkste haarspeld in een oligo: dG37 van de stam."""
+    seq = seq.upper()
+    paar = {("A", "T"), ("T", "A"), ("G", "C"), ("C", "G")}
+    beste = 0.0
+    n = len(seq)
+    for i in range(n):
+        for j in range(i + min_lus + 1, n):
+            # stam vanaf i naar links en vanaf j naar rechts
+            dg = 0.0
+            k = 0
+            while i - k >= 0 and j + k < n and (seq[i - k], seq[j + k]) in paar:
+                if k > 0:
+                    dg += NN_DG.get(seq[i - k] + seq[i - k + 1], 0.0)
+                    if dg < beste:
+                        beste = dg
+                k += 1
+    return round(beste, 2)
+
+
 # ======================================================================
 # seqio.py
 # Sequentie-invoer opschonen, gelijk aan wat de webversie doet.
@@ -310,6 +398,13 @@ class LampSettings:
     per_pos: int = 8                  # lengtevarianten per ankerpositie
     max_sets: int = 1500   # kandidaten die doorgaan naar de crRNA-stap
     dedupe_grid: int = 4   # rastermaat voor de voorselectie (nt)
+    min_separation: int = 40  # getoonde sets moeten zo ver uit elkaar liggen
+    # Drempels voor dimeren en hairpins, gemeten als p90 over 41 gepubliceerde
+    # sets: daaronder zit 10% van wat aantoonbaar werkt. Melden, niet afkeuren.
+    dimer_warn_dg: float = -12.0
+    hairpin_warn_dg: float = -7.0
+    dimer_penalty_from: float = -7.5   # mediaan van de gepubliceerde praktijk
+    hairpin_penalty_from: float = -5.2
     loop_penalty: float = 6.0         # straf per ontbrekende loop-primer
     want_loops: int = 2               # 2 = LF en LB gewenst, 1 = minstens een, 0 = optioneel
 
@@ -578,6 +673,7 @@ class LampSet:
     penalty: float
     crispr: list = field(default_factory=list)
     crispr_best: object | None = None
+    duplex: dict = field(default_factory=dict)
 
     # ---- afgeleide primers -------------------------------------------
     @property
@@ -684,20 +780,17 @@ def _dedupe_grid(sets: list[LampSet], bucket: int,
     return out
 
 
-def diversify(sets: list[LampSet], limit: int, min_shift: int = 5,
-               min_diff: int = 3) -> list[LampSet]:
-    """Houd alleen sets over die op >=min_diff ankers echt verschillen."""
+def diversify(sets: list[LampSet], limit: int,
+              min_separation: int = 40) -> list[LampSet]:
+    """Houd per plek in de sequentie de best scorende set over.
+
+    Twintig sets die allemaal binnen een paar nt van elkaar liggen zijn geen
+    twintig keuzes maar een handvol met ruis eromheen. Een set telt hier pas
+    als eigen optie als hij minstens `min_separation` nt verschoven ligt.
+    """
     kept: list[LampSet] = []
     for s in sets:
-        key = _anchors(s)
-        too_close = False
-        for k in kept:
-            diff = sum(1 for a, b in zip(key, _anchors(k))
-                       if abs(a - b) >= min_shift)
-            if diff < min_diff:
-                too_close = True
-                break
-        if too_close:
+        if any(abs(s.f2.start - k.f2.start) < min_separation for k in kept):
             continue
         kept.append(s)
         if len(kept) >= limit:
@@ -1110,6 +1203,37 @@ def constrain(lamp_st: LampSettings, cr_st: CrisprSettings,
     return lamp_st
 
 
+def check_duplexes(s: LampSet, st: LampSettings) -> dict:
+    """Kijk of de oligo's die je bestelt aan elkaar of aan zichzelf plakken.
+
+    Gerekend met de echte oligo's, dus FIP en BIP als geheel: dat is wat er in
+    de buis zit. De uitkomst wordt gemeld en weegt mee in de score, maar keurt
+    nooit af: de mediaan van 41 gepubliceerde, werkende sets zit al op -7,5
+    kcal/mol, dus wie daarop afkeurt gooit werkende sets weg.
+    """
+    buis = {"F3": s.f3.seq, "B3": s.b3.seq, "FIP": s.fip, "BIP": s.bip}
+    if s.lf:
+        buis["LF"] = s.lf.seq
+    if s.lb:
+        buis["LB"] = s.lb.seq
+
+    ergste_3p, paar_3p = 0.0, ""
+    for i, a in enumerate(buis):
+        for b in list(buis)[i:]:
+            _, p3 = dimer_dg(buis[a], buis[b])
+            if p3 < ergste_3p:
+                ergste_3p, paar_3p = p3, f"{a}+{b}"
+    ergste_hp, hp_naam = 0.0, ""
+    for naam, oligo in buis.items():
+        h = hairpin_dg(oligo)
+        if h < ergste_hp:
+            ergste_hp, hp_naam = h, naam
+    return {"dimer_dg": round(ergste_3p, 2), "dimer_paar": paar_3p,
+            "hairpin_dg": round(ergste_hp, 2), "hairpin_oligo": hp_naam,
+            "dimer_waarschuwing": ergste_3p < st.dimer_warn_dg,
+            "hairpin_waarschuwing": ergste_hp < st.hairpin_warn_dg}
+
+
 def _run_once(seq: str, lamp_st: LampSettings, cr_st: CrisprSettings, top: int,
               require_crrna: bool, placement: str) -> list[LampSet]:
     lamp_st = constrain(lamp_st, cr_st, placement)
@@ -1142,9 +1266,23 @@ def _run_once(seq: str, lamp_st: LampSettings, cr_st: CrisprSettings, top: int,
     scored.sort(key=lambda t: t[0])
     for pen, s in scored:
         s.penalty = pen
-    # pas nu uitdunnen, zodat sets die elkaar sterk lijken niet allemaal
-    # bovenaan komen, maar wel eerst eerlijk op hun eindscore zijn beoordeeld
-    return diversify([s for _, s in scored], top)
+
+    # Eerst uitdunnen op plek, zodat elke getoonde set een eigen keuze is en
+    # geen verschoven variant van de vorige.
+    kandidaten = diversify([s for _, s in scored], top * 3,
+                           lamp_st.min_separation)
+
+    # Dimeren en hairpins zijn te duur om over duizenden sets te rekenen, dus
+    # pas hier, over de overgebleven kandidaten; daarna nog een keer sorteren.
+    uit = []
+    for s in kandidaten:
+        s.duplex = check_duplexes(s, lamp_st)
+        straf = (max(0.0, -s.duplex["dimer_dg"] + lamp_st.dimer_penalty_from) * 0.25
+                 + max(0.0, -s.duplex["hairpin_dg"] + lamp_st.hairpin_penalty_from) * 0.25)
+        s.penalty = round(s.penalty + straf, 3)
+        uit.append(s)
+    uit.sort(key=lambda x: x.penalty)
+    return uit[:top]
 
 
 # ======================================================================
@@ -1198,6 +1336,18 @@ def set_to_text(s: LampSet, index: int = 1, seq_name: str = "target",
         else:
             flag = "   ! Tm buiten ideaal venster" if lp.relaxed else ""
             L.append(f"  {nm}   {lp.seq}{flag}")
+    d = getattr(s, "duplex", None) or {}
+    if d:
+        waarschuwing = ""
+        if d.get("dimer_waarschuwing"):
+            waarschuwing += "  ! ongebruikelijk sterk"
+        L.append(f"  sterkste dimeer aan een 3'-eind: {d['dimer_dg']:6.2f} "
+                 f"kcal/mol  ({d['dimer_paar']}){waarschuwing}")
+        h = "  ! ongebruikelijk sterk" if d.get("hairpin_waarschuwing") else ""
+        L.append(f"  sterkste haarspeld:              {d['hairpin_dg']:6.2f} "
+                 f"kcal/mol  ({d['hairpin_oligo']}){h}")
+        L.append("  (mediaan van 41 gepubliceerde sets: dimeer -7,5 / "
+                 "haarspeld -5,2 kcal/mol)")
     L.append("")
     L.append(_map(s))
     L.append("")
@@ -1271,6 +1421,7 @@ def to_json(sets: list[LampSet], seq_name: str = "target") -> str:
             },
             "crispr": [{**x.to_dict(), "start": x.start + 1}
                        for x in s.crispr[:10]],
+            "duplex": getattr(s, "duplex", None) or {},
         })
     return json.dumps(out, indent=2)
 

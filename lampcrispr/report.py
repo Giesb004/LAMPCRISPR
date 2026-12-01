@@ -48,6 +48,18 @@ def set_to_text(s: LampSet, index: int = 1, seq_name: str = "target",
         else:
             flag = "   ! Tm buiten ideaal venster" if lp.relaxed else ""
             L.append(f"  {nm}   {lp.seq}{flag}")
+    d = getattr(s, "duplex", None) or {}
+    if d:
+        waarschuwing = ""
+        if d.get("dimer_waarschuwing"):
+            waarschuwing += "  ! ongebruikelijk sterk"
+        L.append(f"  sterkste dimeer aan een 3'-eind: {d['dimer_dg']:6.2f} "
+                 f"kcal/mol  ({d['dimer_paar']}){waarschuwing}")
+        h = "  ! ongebruikelijk sterk" if d.get("hairpin_waarschuwing") else ""
+        L.append(f"  sterkste haarspeld:              {d['hairpin_dg']:6.2f} "
+                 f"kcal/mol  ({d['hairpin_oligo']}){h}")
+        L.append("  (mediaan van 41 gepubliceerde sets: dimeer -7,5 / "
+                 "haarspeld -5,2 kcal/mol)")
     L.append("")
     L.append(_map(s))
     L.append("")
@@ -121,5 +133,6 @@ def to_json(sets: list[LampSet], seq_name: str = "target") -> str:
             },
             "crispr": [{**x.to_dict(), "start": x.start + 1}
                        for x in s.crispr[:10]],
+            "duplex": getattr(s, "duplex", None) or {},
         })
     return json.dumps(out, indent=2)

@@ -241,15 +241,51 @@ zonder Mg²⁺, en met 8 mM Mg²⁺ stijgt elke Tm ongeveer 10 °C. En 41 sets u
 open-access publicaties met een bruikbaar accessienummer zijn geen
 representatieve steekproef van alle LAMP-assays.
 
+## Dimeren en haarspelden
+
+De oligo's die je bestelt kunnen aan elkaar of aan zichzelf plakken. Dat wordt
+berekend als vrije energie met dezelfde nearest-neighbour parameters als de
+Tm, niet door basen te tellen: vier GC-paren (−15,5 kcal/mol) zijn ruim twee
+keer zo stabiel als vier AT-paren (−5,3). Gerekend wordt met de echte oligo's,
+dus FIP en BIP als geheel, want dat is wat er in de buis zit.
+
+Gemeten over de 41 gepubliceerde, werkende sets:
+
+| | p10 | mediaan | p90 |
+|---|---|---|---|
+| sterkste dimeer aan een 3'-eind | −9,6 | **−7,5** | −6,4 |
+| sterkste haarspeld | −7,3 | **−5,2** | −4,6 |
+
+Dat getal van −7,5 is belangrijk. De gangbare vuistregel om 3'-dimeren onder
+−5 of −6 kcal/mol af te keuren zou **90 % van de aantoonbaar werkende sets
+wegggooien**. Daarom keurt dit programma er niets op af. Wat het wel doet:
+
+- de waarden bij elke set melden, met het mediaanniveau erbij als ijkpunt;
+- ze meewegen in de score vanaf de mediaan, zodat schonere sets bovenaan komen;
+- een melding "ongebruikelijk sterk" bij −12 (dimeer) of −7 (haarspeld), de
+  p90 van de gepubliceerde praktijk.
+
+## Hoeveel sets zijn er echt?
+
+Vraag je om twintig sets, dan krijg je er twintig — maar dat zegt niets als ze
+allemaal een paar nt verschoven varianten van dezelfde plek zijn. Op het
+E. coli uidA-gen leverden 52 "sets" in werkelijkheid maar vier
+niet-overlappende amplicons op.
+
+Daarom telt een set pas als eigen optie als hij minstens `min_separation`
+(standaard 40 nt) verschoven ligt. Op uidA worden dat er 17 in plaats van 20,
+op het SARS-CoV-2 N-gen 9 en op het testfragment 8. Minder, maar het zijn er
+dan ook echt zoveel.
+
 ## Wat dit programma níét doet
 
 Belangrijk voordat je oligo's bestelt:
 
 - **Geen specificiteitscheck.** Er wordt niet tegen een genoom of database
   geBLAST. Controleer F3/B3/FIP/BIP en het crRNA zelf op off-targets.
-- **Geen volwaardige dimer- en hairpinanalyse.** Er zit alleen een ruwe
-  zelf-complementariteitsstraf in, geen primer-dimeervoorspelling tussen de
-  zes oligo's onderling. Haal de set door een dimerchecker.
+- **De dimeeranalyse is een benadering.** Er wordt gekeken naar de sterkste
+  aaneengesloten paring, zonder mismatches, bulges of zoutcorrectie. Voor een
+  definitief oordeel hoort er een volwaardige tool overheen.
 - **Geen secundaire-structuurvoorspelling van het target** (bijvoorbeeld
   mfold/RNAfold op de loopregio's).
 - **Geen Tm voor de FIP/BIP als geheel** — alleen voor de losse delen, zoals
