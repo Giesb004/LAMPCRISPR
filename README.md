@@ -3,6 +3,9 @@
 Ontwerpt LAMP-primersets op een stuk DNA en zoekt binnen het amplicon een
 crRNA-plek met een opgegeven PAM (standaard `NTTN`, Cas12a-achtig).
 
+**Webversie: https://giesb004.github.io/LAMPCRISPR/** — sequentie plakken,
+primers eruit, geen installatie. Dezelfde berekening als de Python-versie.
+
 ```bash
 python3 -m lampcrispr examples/demo_target.fasta --top 3
 python3 -m lampcrispr target.fasta --json > design.json
@@ -141,10 +144,10 @@ python3 -m http.server -d docs 8000
 
 Daarna open je http://localhost:8000 in je browser.
 
-Op GitHub wordt dezelfde map door GitHub Pages geserveerd: Settings → Pages →
-Source "Deploy from a branch" → branch `main`, map `/docs`. Pages voor een
-privé-repository vereist een betaald GitHub-abonnement; voor een publieke
-repository is het gratis.
+Op GitHub wordt dezelfde map door GitHub Pages geserveerd, ingesteld op
+Settings → Pages → Source "Deploy from a branch" → branch `main`, map
+`/docs`. Het bestand `docs/.nojekyll` zorgt dat Pages de bestanden
+ongemoeid doorgeeft in plaats van ze door Jekyll te halen.
 
 ## Wat dit programma níét doet
 
