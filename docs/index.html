@@ -111,7 +111,7 @@ a { color: var(--accent); }
   padding-left: max(16px, env(safe-area-inset-left, 0px));
   padding-right: max(16px, env(safe-area-inset-right, 0px));
   padding-block: 0 48px;
-  max-width: 1660px;
+  max-width: 1360px;
   margin: 0 auto;
 }
 
@@ -140,31 +140,6 @@ h1 { font-size: 20px; letter-spacing: -.01em; }
 /* ---- grid ---- */
 .cols { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 26px; align-items: start; padding-top: 20px; }
 @media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } }
-/* De derde kolom komt er pas bij als de resultaatkolom daarna nog minstens
-   860px houdt; de sequentieweergave heeft die breedte nodig. Daaronder gaat
-   de uitleg onder de resultaten staan, over de volle breedte. */
-@media (max-width: 1559px) { footer.foot { grid-column: 1 / -1; } }
-@media (min-width: 1560px) {
-  .cols { grid-template-columns: 340px minmax(0, 1fr) 276px; }
-  footer.foot {
-    margin-top: 0;
-    border-top: 0;
-    padding-top: 2px;
-    /* Het grid-item moet de hele rijhoogte krijgen, anders heeft sticky
-       geen ruimte om langs te schuiven. */
-    align-self: stretch;
-  }
-  /* In de smalle zijkolom onder elkaar, niet naast elkaar. */
-  .foot-cols {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-    position: sticky;
-    top: 16px;
-    max-height: calc(100vh - 32px);
-    overflow-y: auto;
-  }
-  footer.foot h3:not(:first-of-type) { margin-top: 2px; }
-}
 
 .panel {
   background: var(--panel);
@@ -730,10 +705,9 @@ footer.foot li { margin-bottom: 3px; }
       <div class="notes" id="notes"></div>
       <div class="factbar" id="facts" hidden></div>
       <div id="results"><div class="panel"><div class="empty">Nog geen resultaten.</div></div></div>
-    </div>
 
-    <footer class="foot">
-      <div class="foot-cols">
+      <footer class="foot">
+        <div class="foot-cols">
           <div>
             <h3>Wat dit niet doet</h3>
             <ul>
@@ -756,7 +730,8 @@ footer.foot li { margin-bottom: 3px; }
             </ul>
           </div>
         </div>
-    </footer>
+      </footer>
+    </div>
   </div>
 </div>
 
