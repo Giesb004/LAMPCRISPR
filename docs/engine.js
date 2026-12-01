@@ -57,17 +57,14 @@
     return out;
   }
 
-  /* Python's round() rondt halve waarden naar even; dat nabootsen houdt de
-   * rangschikking bij gelijke scores identiek aan de Python-versie. */
+  /* Afronden zoals Python's round(): correct afgerond op de exacte binaire
+   * waarde. toFixed doet dat; een eerdere versie vermenigvuldigde met 10^n en
+   * behandelde alles binnen 1e-9 van de helft als gelijkspel, waardoor
+   * waarden net onder de helft de verkeerde kant op gingen. */
   function rnd(x, n) {
-    var f = Math.pow(10, n);
-    var v = x * f;
-    var fl = Math.floor(v);
-    var diff = v - fl;
-    if (Math.abs(diff - 0.5) < 1e-9) {
-      return (fl % 2 === 0 ? fl : fl + 1) / f;
-    }
-    return Math.round(v) / f;
+    if (!isFinite(x)) return x;
+    var r = Number(x.toFixed(n));
+    return r === 0 ? 0 : r;
   }
 
   var _gcCache = new Map();
@@ -190,8 +187,9 @@
       gc: [40.0, 65.0], max_homopolymer: 4, dg_end_max: -3.5,
       f2_to_f1: [40, 68], gap_f3_f2: [0, 25], amplicon: [120, 200],
       core: [0, 100], max_f3_b3: 300, loop_room_any: 0,
+      loop_room_target: 22, dedupe_grid: 4,
       dnac_nM: 250.0, na_mM: 50.0, mg_mM: 0.0, dntp_mM: 0.0,
-      per_anchor: 25, per_pos: 8, max_sets: 200, max_half_sets: 1500,
+      per_anchor: 25, per_pos: 8, max_sets: 1500, max_half_sets: 1500,
       loop_penalty: 6.0, want_loops: 2
     };
   }
@@ -342,7 +340,7 @@
     var f3Best = outerLookup(f3ByEnd, seq.length, st.gap_f3_f2, true);
 
     var dLo = st.f2_to_f1[0], dHi = st.f2_to_f1[1];
-    var loopMin = st.len_loop[0];
+    var loopMin = st.loop_room_target;
     var out = new Map();
     f1ByEnd.forEach(function (f1List, e1) {
       for (var s2 = e1 - dHi; s2 <= e1 - dLo; s2++) {
@@ -386,7 +384,7 @@
     var b3Best = outerLookup(b3ByStart, seq.length, st.gap_f3_f2, false);
 
     var dLo = st.f2_to_f1[0], dHi = st.f2_to_f1[1];
-    var loopMin = st.len_loop[0];
+    var loopMin = st.loop_room_target;
     var out = new Map();
     b1ByStart.forEach(function (b1List, s1) {
       for (var e2 = s1 + dLo; e2 <= s1 + dHi; e2++) {
@@ -516,12 +514,31 @@
       }
     });
 
+    // Hier alleen bijna-identieke sets weggooien, via een raster zodat het
+    // lineair blijft. Streng uitdunnen gebeurt pas na de crRNA-stap: een set
+    // die hier zou wegvallen kan daar alsnog de beste blijken.
     sets.sort(function (a, b) { return a.penalty - b.penalty; });
-    return diversify(sets, st.max_sets);
+    return dedupeGrid(sets, st.dedupe_grid, st.max_sets);
   }
 
   function anchorsOf(s) {
     return [s.f3.start, s.f2.start, s.f1.end, s.b1.start, s.b2.end, s.b3.end];
+  }
+
+  /* Houd per rastervak de best scorende set over; lineair in het aantal. */
+  function dedupeGrid(sets, bucket, limit) {
+    var seen = new Set();
+    var out = [];
+    for (var i = 0; i < sets.length; i++) {
+      var key = anchorsOf(sets[i]).map(function (a) {
+        return Math.floor(a / bucket);
+      }).join(',');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(sets[i]);
+      if (out.length >= limit) break;
+    }
+    return out;
   }
 
   function diversify(sets, limit, minShift, minDiff) {
@@ -812,6 +829,19 @@
 
   /* Pas de afstandseisen aan zodat het crRNA er ook echt in past. */
   function constrain(lampSt, crSt, placement) {
+    /* Wie LF en LB allebei wil, heeft ruimte nodig: twee primers van ~22 nt
+     * vullen het Primer Explorer-venster van 40-60 al bijna helemaal, en dan
+     * blijft er geen 21 nt over voor een loop-primer. Het venster schuift dus
+     * mee met wat je vraagt; dat kost amplicongrootte. */
+    if (lampSt.want_loops >= 2) {
+      var dWant = lampSt.len_f2[1] + lampSt.loop_room_target
+                + lampSt.len_f1[1] + 10;
+      if (lampSt.f2_to_f1[1] < dWant) {
+        lampSt = Object.assign({}, lampSt, {
+          f2_to_f1: [lampSt.f2_to_f1[0], dWant]
+        });
+      }
+    }
     var need = crSt.pam.length + crSt.spacer_len[1] + 2;
     if (placement === 'core') {
       if (lampSt.core[0] < need) {
@@ -920,12 +950,14 @@
     }
 
     scored.sort(function (a, b) { return a[0] - b[0]; });
-    var out = [];
-    for (var k = 0; k < scored.length && k < top; k++) {
+    var ranked = [];
+    for (var k = 0; k < scored.length; k++) {
       scored[k][1].penalty = scored[k][0];
-      out.push(scored[k][1]);
+      ranked.push(scored[k][1]);
     }
-    return out;
+    // pas nu uitdunnen, zodat sets die elkaar sterk lijken niet allemaal
+    // bovenaan komen, maar wel eerst eerlijk op hun eindscore zijn beoordeeld
+    return diversify(ranked, top);
   }
 
   // ======================================================================

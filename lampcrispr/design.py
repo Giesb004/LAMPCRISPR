@@ -51,6 +51,9 @@ class Settings:
     amplicon: tuple[int, int] = (120, 200)    # B2.end - F2.start
     core: tuple[int, int] = (0, 100)          # B1.start - F1.end
     loop_room_any: int = 0    # minstens een loop-regio zo groot (0 = geen eis)
+    loop_room_target: int = 22  # ruimte waar de straf op stuurt; een loop-
+                                # primer van 16 nt haalt het Tm-venster niet,
+                                # dus sturen op len_loop[0] levert niets op
     max_f3_b3: int = 300                      # B3.end - F3.start
 
     # condities voor Tm-berekening
@@ -63,7 +66,8 @@ class Settings:
     max_half_sets: int = 1500
     per_anchor: int = 25
     per_pos: int = 8                  # lengtevarianten per ankerpositie
-    max_sets: int = 200
+    max_sets: int = 1500   # kandidaten die doorgaan naar de crRNA-stap
+    dedupe_grid: int = 4   # rastermaat voor de voorselectie (nt)
     loop_penalty: float = 6.0         # straf per ontbrekende loop-primer
     want_loops: int = 2               # 2 = LF en LB gewenst, 1 = minstens een, 0 = optioneel
 
@@ -218,7 +222,7 @@ def _build_f_half(seq: str, st: Settings) -> dict[int, list[HalfSet]]:
                             st.gap_f3_f2, forward=True)
 
     d_lo, d_hi = st.f2_to_f1
-    loop_min = st.len_loop[0]
+    loop_min = st.loop_room_target
     out: dict[int, list[HalfSet]] = {}
     for e1, f1_list in f1_by_end.items():
         for s2 in range(e1 - d_hi, e1 - d_lo + 1):
@@ -255,7 +259,7 @@ def _build_b_half(seq: str, st: Settings) -> dict[int, list[HalfSet]]:
                             st.gap_f3_f2, forward=False)
 
     d_lo, d_hi = st.f2_to_f1
-    loop_min = st.len_loop[0]
+    loop_min = st.loop_room_target
     out: dict[int, list[HalfSet]] = {}
     for s1, b1_list in b1_by_start.items():
         for e2 in range(s1 + d_lo, s1 + d_hi + 1):
@@ -410,15 +414,35 @@ def design(seq: str, st: Settings | None = None) -> list[LampSet]:
                                         b.inner, b.mid, b.outer,
                                         lf, lb, round(pen, 3)))
 
+    # Hier alleen bijna-identieke sets weggooien, via een raster zodat het
+    # lineair blijft. Streng uitdunnen gebeurt pas na de crRNA-stap: een set
+    # die hier zou wegvallen kan daar alsnog de beste blijken, bijvoorbeeld
+    # omdat juist daar een PAM in de core ligt.
     sets.sort(key=lambda s: s.penalty)
-    return _diversify(sets, st.max_sets)
+    return _dedupe_grid(sets, st.dedupe_grid, st.max_sets)
 
 
 def _anchors(s: LampSet) -> tuple[int, ...]:
     return (s.f3.start, s.f2.start, s.f1.end, s.b1.start, s.b2.end, s.b3.end)
 
 
-def _diversify(sets: list[LampSet], limit: int, min_shift: int = 5,
+def _dedupe_grid(sets: list[LampSet], bucket: int,
+                 limit: int) -> list[LampSet]:
+    """Houd per rastervak de best scorende set over; lineair in het aantal."""
+    seen: set[tuple[int, ...]] = set()
+    out: list[LampSet] = []
+    for s in sets:
+        key = tuple(a // bucket for a in _anchors(s))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(s)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def diversify(sets: list[LampSet], limit: int, min_shift: int = 5,
                min_diff: int = 3) -> list[LampSet]:
     """Houd alleen sets over die op >=min_diff ankers echt verschillen."""
     kept: list[LampSet] = []

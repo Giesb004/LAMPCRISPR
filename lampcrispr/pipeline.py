@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from . import crispr as cr
-from .design import LampSet, Settings as LampSettings, design
+from .design import LampSet, Settings as LampSettings, design, diversify
 
 
 def effective_core_min(cr_st: cr.Settings) -> int:
@@ -91,7 +91,18 @@ def run_with_notes(seq: str, lamp_st: LampSettings | None = None,
 
 def constrain(lamp_st: LampSettings, cr_st: cr.Settings,
               placement: str) -> LampSettings:
-    """Pas de afstandseisen aan zodat het crRNA er ook echt in past."""
+    """Pas de afstandseisen aan zodat crRNA en loop-primers er echt in passen."""
+    # Wie LF en LB allebei wil, heeft ruimte nodig: twee primers van ~22 nt
+    # vullen het Primer Explorer-venster van 40-60 al bijna helemaal, en dan
+    # blijft er geen 21 nt over voor een loop-primer. Het venster schuift dus
+    # mee met wat je vraagt; dat kost amplicongrootte.
+    if lamp_st.want_loops >= 2:
+        d_need = (lamp_st.len_f2[1] + lamp_st.loop_room_target
+                  + lamp_st.len_f1[1] + 10)
+        if lamp_st.f2_to_f1[1] < d_need:
+            lamp_st = replace(lamp_st,
+                              f2_to_f1=(lamp_st.f2_to_f1[0], d_need))
+
     need = len(cr_st.pam) + cr_st.spacer_len[1] + 2
     if placement == "core":
         # De core moet PAM+spacer kunnen herbergen, anders ontwerpt het
@@ -145,8 +156,8 @@ def _run_once(seq: str, lamp_st: LampSettings, cr_st: cr.Settings, top: int,
         scored.append((round(pen, 3), s))
 
     scored.sort(key=lambda t: t[0])
-    out = []
-    for pen, s in scored[:top]:
+    for pen, s in scored:
         s.penalty = pen
-        out.append(s)
-    return out
+    # pas nu uitdunnen, zodat sets die elkaar sterk lijken niet allemaal
+    # bovenaan komen, maar wel eerst eerlijk op hun eindscore zijn beoordeeld
+    return diversify([s for _, s in scored], top)

@@ -42,7 +42,8 @@ Standaardwaarden, grotendeels de Primer Explorer / Eiken-conventies:
   (deze horen bij een LAMP van 65 °C; zie Reactietemperatuur hieronder)
 - GC 40–65 %, geen homopolymeer langer dan 4 nt
 - 3'-eind dG37 (laatste 5 nt) ≤ −3,5 kcal/mol
-- F2 5' → F1c 5' (= `F1.end − F2.start`): 40–68 nt
+- F2 5' → F1c 5' (= `F1.end − F2.start`): 40–68 nt, opgerekt tot 76 nt
+  zodra je beide loop-primers wilt (zie hieronder)
 - gat F3 → F2: 0–25 nt
 - F2 → B2 (amplicon): 120–200 nt; F3 → B3 ≤ 300 nt
 - core (F1c–B1c): minimaal PAM + langste protospacer + 2 nt
@@ -56,6 +57,32 @@ Standaard: 250 nM oligo, 50 mM Na⁺. Met `--mg` reken je Mg²⁺ mee via
 Lukt het met de standaardeisen niet (AT- of GC-rijk target), dan worden de
 eisen in stappen verruimd en wordt op stderr gemeld wát er is losgelaten.
 Uitschakelen met `--no-relax`.
+
+## Waarom LF en LB zo vaak ontbreken
+
+Een loop-primer moet passen in de ruimte tussen F2 en F1c, en die ruimte is
+wat er overblijft van het F2→F1c venster nadat beide primers hun plek hebben.
+Bij een venster van 40–68 nt en twee primers van elk ~22 nt blijft er hooguit
+~24 nt over, en een loop-primer van 16 nt haalt met ~51 °C zelfs het ruime
+nood-venster niet. In de praktijk heb je 20–22 nt ruimte nodig.
+
+Op het testfragment, met de standaardinstellingen:
+
+| F2→F1c venster | sets met LF én LB |
+|----------------|-------------------|
+| 40–68 (Primer Explorer) | 1 van 729 |
+| 40–76 | 159 van 455 |
+| 40–84 | 400 van 422 |
+
+Daarom rekt `want_loops = 2` het venster zelf op tot
+`len_f2.max + loop_room_target + len_f1.max + 10`, standaard 76 nt. Dat levert
+in vrijwel elke set beide loop-primers op, maar maakt het amplicon ongeveer
+25 bp groter. Wil je een kort amplicon, zet het dan op `1` (minstens één) of
+`0`.
+
+Dat primers elders strak tegen elkaar liggen is geen probleem: overlap is hard
+uitgesloten, en de gaten tussen F3/F2 en B2/B3 mogen van Primer Explorer 0 nt
+zijn.
 
 ## Reactietemperatuur
 

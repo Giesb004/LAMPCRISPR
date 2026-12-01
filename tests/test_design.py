@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from lampcrispr import crispr as cr                      # noqa: E402
 from lampcrispr.design import Settings as LampSettings   # noqa: E402
-from lampcrispr.pipeline import run                      # noqa: E402
+from lampcrispr.pipeline import constrain, run           # noqa: E402
 from lampcrispr.thermo import revcomp, tm                # noqa: E402
 
 
@@ -87,7 +87,9 @@ def test_loop_primers_orientatie_en_ligging():
 
 
 def test_afstanden_binnen_instellingen():
-    st = LampSettings()
+    # constrain() verruimt het F2-F1c venster als beide loop-primers gewenst
+    # zijn, dus daar moet tegen getoetst worden en niet tegen de kale defaults
+    st = constrain(LampSettings(), cr.Settings(), "core")
     for s in SETS:
         d_f = s.f1.end - s.f2.start
         d_b = s.b2.end - s.b1.start

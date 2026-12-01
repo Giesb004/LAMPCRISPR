@@ -574,6 +574,7 @@ footer.foot li { margin-bottom: 3px; }
 
         <div class="group">
         <div class="eyebrow">Resultaten</div>
+        <div class="hintline" style="margin-bottom:9px">Twee primers van ~22 nt vullen het F2&ndash;F1c venster van 40&ndash;68 nt bijna helemaal. Wil je LF en LB allebei, dan wordt dat venster opgerekt zodat er ~22 nt loop-ruimte overblijft &mdash; en groeit het amplicon mee.</div>
         <div class="row two">
           <div>
             <label for="top">Aantal sets</label>
@@ -582,7 +583,7 @@ footer.foot li { margin-bottom: 3px; }
           <div>
             <label for="wantloops">Loop-primers gewenst</label>
             <select id="wantloops">
-              <option value="2" selected>LF en LB</option>
+              <option value="2" selected>LF en LB (groter amplicon)</option>
               <option value="1">minstens &eacute;&eacute;n</option>
               <option value="0">optioneel</option>
             </select>
@@ -960,7 +961,10 @@ footer.foot li { margin-bottom: 3px; }
       facts.push('core <b>&ge; ' + st2.core[0] + ' nt</b> voor PAM ' + state.crSt.pam + '+spacer');
     } else {
       facts.push('loop <b>&ge; ' + st2.loop_room_any + ' nt</b>');
-      facts.push('F2&ndash;F1c tot <b>' + st2.f2_to_f1[1] + ' nt</b>');
+    }
+    facts.push('F2&ndash;F1c <b>' + st2.f2_to_f1[0] + '&ndash;' + st2.f2_to_f1[1] + ' nt</b>');
+    if (st2.f2_to_f1[1] > state.lampSt.f2_to_f1[1] && state.lampSt.want_loops >= 2) {
+      notes.push({ kind: 'info', text: 'Je vraagt om <strong>LF en LB allebei</strong>. Twee primers van ~22 nt vullen het gebruikelijke F2&ndash;F1c venster van 40&ndash;68 nt al bijna helemaal, dus is het opgerekt naar ' + st2.f2_to_f1[1] + ' nt om ruimte voor een loop-primer te houden. Dat maakt het amplicon groter. Zet "Loop-primers gewenst" op <em>minstens &eacute;&eacute;n</em> voor een korter amplicon.' });
     }
     facts.push(data.ms + ' ms');
     if (state.placement === 'loop-keep' && st2.f2_to_f1[1] > 70) {
