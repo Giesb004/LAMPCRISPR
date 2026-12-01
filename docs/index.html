@@ -712,7 +712,8 @@ footer.foot li { margin-bottom: 3px; }
             <h3>Wat dit niet doet</h3>
             <ul>
               <li>Geen specificiteitscheck: er wordt niet tegen een genoom geBLAST. Controleer primers en crRNA zelf op off-targets.</li>
-              <li>Geen primer-dimeranalyse tussen de zes oligo's; alleen een ruwe zelf-complementariteitsstraf.</li>
+              <li>Geen harde afwijzing op dimeren. &Delta;G37 van kruisdimeren en haarspelden wordt w&eacute;l berekend en per set gemeld, maar weegt alleen mee in de score: op de drempels die vaak geadviseerd worden (&minus;5 tot &minus;6 kcal/mol) zou ~90% van de gepubliceerde, werkende sets afvallen.</li>
+              <li>Het dimeermodel telt alleen aaneengesloten paringen; bulges, interne loops en mismatch-parameters zitten er niet in.</li>
               <li>Geen secundaire structuur van het target.</li>
               <li>Niet nat gevalideerd. Dit is een designhulpmiddel.</li>
             </ul>
@@ -722,7 +723,8 @@ footer.foot li { margin-bottom: 3px; }
             <ul>
               <li>Tm: nearest-neighbour met SantaLucia (1998) unified parameters en entropie-gebaseerde zoutcorrectie; gelijk aan Biopython <span style="font-family:var(--mono)">Tm_NN</span> tot &lt;0,01 &deg;C bij dezelfde condities.</li>
               <li>Mg&sup2;&#8314; via [Na&#8314;]eq = [Na&#8314;] + 120&middot;&radic;([Mg&sup2;&#8314;]&minus;[dNTP]).</li>
-              <li>Afstands- en Tm-criteria volgen de Primer Explorer-conventies.</li>
+              <li>Dimeren en haarspelden: &Delta;G37 van de best passende uitlijning met dezelfde nearest-neighbour stapelingsenergie&euml;n. Dimeren waar een 3'-eind in zit worden apart gerapporteerd, want die kunnen verlengd worden.</li>
+              <li>Afstands- en Tm-criteria volgen de Primer Explorer-conventies; het F2&ndash;F1c venster is geijkt op 41 gepubliceerde sets.</li>
               <li>Deze pagina rekent met dezelfde code als de Python-versie; de uitkomsten zijn op zeven testscenario's identiek.</li>
             </ul>
           </div>
