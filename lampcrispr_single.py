@@ -615,8 +615,18 @@ IUPAC = {
     "B": "CGT", "D": "AGT", "H": "ACT", "V": "ACG", "N": "ACGT",
 }
 
-SC_LB = "AAUUUCUACUAAGUGUAGAU"   # LbCas12a crRNA-repeat
-SC_AS = "AAUUUCUACUAAGUUUAGAU"   # AsCas12a crRNA-repeat
+# crRNA direct repeats (het "stemloop"-deel, 5' van de spacer).
+SC_LB = "UAAUUUCUACUAAGUGUAGAU"   # LbCas12a, 21 nt
+SC_AS = "UAAUUUCUACUCUUGUAGAU"    # AsCas12a, 20 nt
+
+# Cas12b-sgRNA scaffold (AacCas12b-gebaseerd), 91 nt, spacer komt er 3' achter.
+# Letterlijk uit Joung et al., STOPCovid, Materials and Methods:
+# "AapCas12b Guide RNA targeting SARS-CoV-2 N gene" - PMC7273289.
+SC_AAC = ("GUCUAGAGGACAGAAUUUUUCAACGGGUGUGCCAAUGGCCACUUUCCAGGUGGCAAAGCC"
+          "CGUUGAGCUUCUCAAAUCUGAGAAGUGGCAC")
+
+# Welke presets de webversie in het keuzemenu toont, in deze volgorde.
+UI_ENZYMES = ["aapcas12b", "aaccas12b", "bthcas12b", "lbcas12a", "ascas12a"]
 
 # Enzympresets. temp_max = hoogste temperatuur waarbij het enzym nog actief
 # is; None betekent: niet thermostabiel, dus geen one-pot met LAMP.
@@ -649,27 +659,30 @@ ENZYMES = {
     },
     # --- Cas12b: thermostabiel, geschikt voor one-pot met LAMP ---
     "aapcas12b": {
-        "pam": "TTN", "side": 5, "spacer": (20, 20), "scaffold": None,
+        "pam": "TTN", "side": 5, "spacer": (20, 20), "scaffold": SC_AAC,
         "label": "AapCas12b - Alicyclobacillus acidiphilus (TTN)",
         "temp_max": 60.0,
         "note": "Thermostabiel, gebruikt in STOPCovid voor one-pot RT-LAMP. "
                 "Activiteit valt weg boven ~60 C. Cas12b werkt met een lang, "
-                "enzym-specifiek sgRNA; alleen de spacer wordt hier gegeven.",
+                "sgRNA van 111 nt: 91 nt scaffold + 20 nt spacer, zoals "
+                "gepubliceerd in STOPCovid.",
     },
     "aaccas12b": {
-        "pam": "TTN", "side": 5, "spacer": (20, 20), "scaffold": None,
+        "pam": "TTN", "side": 5, "spacer": (20, 20), "scaffold": SC_AAC,
         "label": "AacCas12b - Alicyclobacillus acidoterrestris (TTN)",
         "temp_max": 60.0,
-        "note": "Thermostabiel. Activiteit valt weg boven ~60 C. Werkt met "
-                "een lang, enzym-specifiek sgRNA; alleen de spacer wordt "
-                "hier gegeven.",
+        "note": "Thermostabiel. Activiteit valt weg boven ~60 C. Het scaffold "
+                "hier is het AacCas12b-scaffold uit STOPCovid; controleer het "
+                "tegen het protocol van je leverancier.",
     },
     "bthcas12b": {
         "pam": "ATTN", "side": 5, "spacer": (19, 20), "scaffold": None,
         "label": "BthCas12b - Bacillus thermoamylovorans (ATTN)",
         "temp_max": 60.0,
         "note": "Strakkere PAM (ATTN). De verwerkte crRNA-spacer is 19 nt; "
-                "20 nt wordt ook gebruikt. Alleen de spacer wordt gegeven.",
+                "20 nt wordt ook gebruikt. Het sgRNA-scaffold staat alleen in "
+                "de supplementaire data van Teng et al. (2019) en is hier niet "
+                "ingevuld: plak het zelf in het scaffold-veld.",
     },
     # --- Cas9: PAM 3' van de protospacer ---
     "spcas9": {
@@ -1138,8 +1151,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", help="JSON-uitvoer")
 
     g = p.add_argument_group("CRISPR")
-    g.add_argument("--enzyme", default=None,
-                   help="preset: " + ", ".join(sorted(ENZYMES)))
+    g.add_argument("--enzyme", default="aapcas12b",
+                   help="preset (standaard aapcas12b): "
+                        + ", ".join(sorted(ENZYMES)))
     g.add_argument("--pam", default=None, help="PAM-motief in IUPAC (bv. NTTN)")
     g.add_argument("--pam-side", type=int, choices=(5, 3), default=None,
                    help="PAM 5' (Cas12a) of 3' (Cas9) van de protospacer")

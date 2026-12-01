@@ -393,6 +393,21 @@ tr.rel td.num.tm { color: var(--warn); }
 .cr-seq { font-family: var(--mono); font-size: 12.5px; word-break: break-all; margin-top: 3px; }
 .cr-seq .pam { background: var(--c-cr-bg); color: var(--c-cr); font-weight: 600; padding: 0 2px; border-radius: 2px; }
 .cr-full { font-family: var(--mono); font-size: 11px; color: var(--fg-dim); word-break: break-all; margin-top: 3px; }
+.cr-order {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-all;
+  margin-top: 7px;
+  padding: 8px 10px;
+  background: var(--bg);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+}
+.cr-order .lbl { display: block; font-family: var(--sans); font-size: 11.5px; font-weight: 600; color: var(--fg); margin-bottom: 4px; }
+.cr-order .sc { color: var(--fg-dim); }
+.cr-order b { color: var(--c-cr); font-weight: 600; }
+textarea.mini { min-height: 52px; font-size: 11px; line-height: 1.45; }
 .cr-note { font-size: 11.5px; color: var(--fg-dim); margin-top: 3px; }
 .cr-note.conflict { color: var(--warn); }
 
@@ -495,6 +510,14 @@ footer.foot li { margin-bottom: 3px; }
           <div>
             <label for="spmax">Spacer max (nt)</label>
             <input type="number" id="spmax" value="23" min="15" max="30">
+          </div>
+        </div>
+
+        <div class="row">
+          <div>
+            <label for="scaffold">crRNA-scaffold &mdash; komt 5' van de spacer</label>
+            <textarea id="scaffold" class="mini" spellcheck="false" placeholder="leeg = alleen de spacer tonen"></textarea>
+            <div class="hintline" id="scaffoldlen"></div>
           </div>
         </div>
 
@@ -695,8 +718,7 @@ footer.foot li { margin-bottom: 3px; }
     st.spacer_len = lo <= hi ? [lo, hi] : [hi, lo];
     var g = pair('crgc', parseFloat);
     if (g) st.gc = g;
-    var e = $('enzyme').value;
-    st.scaffold = E.ENZYMES[e] ? E.ENZYMES[e].scaffold : null;
+    st.scaffold = cleanScaffold() || null;
     return st;
   }
 
@@ -1075,25 +1097,46 @@ footer.foot li { margin-bottom: 3px; }
       : site.protospacer + '<span class="pam">' + site.pam + '</span>';
     body.appendChild(sq);
     var spacer = el('div', 'cr-full');
-    spacer.textContent = "crRNA-spacer 5'-" + site.spacer_rna + "-3'";
+    spacer.textContent = "spacer 5'-" + site.spacer_rna + "-3'   (" +
+      site.spacer_rna.length + " nt)";
     body.appendChild(spacer);
-    if (state.crSt.scaffold) {
-      var full = el('div', 'cr-full');
-      full.textContent = "volledig crRNA 5'-" + state.crSt.scaffold + site.spacer_rna + "-3'";
-      body.appendChild(full);
+
+    var full = state.crSt.scaffold
+      ? state.crSt.scaffold + site.spacer_rna : null;
+    if (full) {
+      var fd = el('div', 'cr-order');
+      fd.innerHTML = '<span class="lbl">Volledig crRNA om te bestellen &mdash; ' +
+        full.length + ' nt</span>' +
+        "5'-<span class=\"sc\">" + state.crSt.scaffold + '</span><b>' +
+        site.spacer_rna + "</b>-3'";
+      body.appendChild(fd);
+    } else {
+      body.appendChild(el('div', 'cr-note conflict',
+        'Geen scaffold ingevuld, dus alleen de spacer. Plak het scaffold van je leverancier in het veld links om hier een compleet bestelbaar crRNA te krijgen.'));
     }
     if (site.conflict) {
       body.appendChild(el('div', 'cr-note conflict', 'Conflict: laat primer ' + site.conflict + ' weg als je dit crRNA kiest.'));
     }
     if (site.note) body.appendChild(el('div', 'cr-note', site.note));
+    var btns = el('div', 'btnrow');
+    btns.style.marginTop = '7px';
+    if (full) {
+      var cf = el('button', 'mini', 'copy volledig crRNA');
+      cf.type = 'button';
+      cf.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        copy(full, cf);
+      });
+      btns.appendChild(cf);
+    }
     var cp = el('button', 'mini', 'copy spacer');
     cp.type = 'button';
-    cp.style.marginTop = '6px';
     cp.addEventListener('click', function (ev) {
       ev.stopPropagation();
       copy(site.spacer_rna, cp);
     });
-    body.appendChild(cp);
+    btns.appendChild(cp);
+    body.appendChild(btns);
     b.appendChild(body);
     b.addEventListener('click', function () {
       state.pick[idx] = k;
@@ -1305,7 +1348,7 @@ footer.foot li { margin-bottom: 3px; }
   }
 
   // ---------------- instellingen bewaren ----------------
-  var FIELDS = ['from', 'to', 'reactemp', 'enzyme', 'pam', 'pamside', 'crgc', 'spmin', 'spmax',
+  var FIELDS = ['from', 'to', 'reactemp', 'enzyme', 'pam', 'pamside', 'crgc', 'spmin', 'spmax', 'scaffold',
     'top', 'wantloops', 'tmouter', 'tmmid', 'tminner', 'tmloop', 'gc', 'lenouter',
     'lenmid', 'leninner', 'lenloop', 'dgend', 'f2f1', 'gapf3', 'amp', 'core',
     'maxf3b3', 'na', 'mg', 'dntp', 'dnac', 'relax'];
@@ -1337,8 +1380,9 @@ footer.foot li { margin-bottom: 3px; }
     try { localStorage.removeItem('lampcrispr.form'); } catch (e) {}
     var d = E.lampDefaults(), c = E.crisprDefaults();
     var put = function (id, v) { $(id).value = v; };
-    put('enzyme', 'cas12a-nttn'); put('pam', c.pam); put('pamside', String(c.pam_side));
-    put('crgc', c.gc[0] + '-' + c.gc[1]); put('spmin', c.spacer_len[0]); put('spmax', c.spacer_len[1]);
+    put('enzyme', DEFAULT_ENZYME);
+    put('crgc', c.gc[0] + '-' + c.gc[1]);
+    applyEnzyme();
     put('top', 3); put('wantloops', String(d.want_loops));
     put('tmouter', d.tm_outer.join('-')); put('tmmid', d.tm_mid.join('-'));
     put('tminner', d.tm_inner.join('-')); put('tmloop', d.tm_loop.join('-'));
@@ -1356,30 +1400,65 @@ footer.foot li { margin-bottom: 3px; }
   }
 
   // ---------------- enzymkeuze ----------------
+  var DEFAULT_ENZYME = 'aapcas12b';
+
   function fillEnzymes() {
     var sel = $('enzyme');
-    Object.keys(E.ENZYMES).forEach(function (k) {
-      var o = document.createElement('option');
-      o.value = k;
-      o.textContent = E.ENZYMES[k].label;
-      sel.appendChild(o);
+    [['Cas12b \u2014 thermostabiel, kan one-pot', true],
+     ['Cas12a \u2014 twee-staps protocol', false]].forEach(function (g) {
+      var keys = E.UI_ENZYMES.filter(function (k) {
+        return (E.ENZYMES[k].tempMax !== null) === g[1];
+      });
+      if (!keys.length) return;
+      var og = document.createElement('optgroup');
+      og.label = g[0];
+      keys.forEach(function (k) {
+        var o = document.createElement('option');
+        o.value = k;
+        o.textContent = E.ENZYMES[k].label;
+        og.appendChild(o);
+      });
+      sel.appendChild(og);
     });
     var o = document.createElement('option');
     o.value = 'custom';
     o.textContent = 'zelf instellen';
     sel.appendChild(o);
+    sel.value = DEFAULT_ENZYME;
+    applyEnzyme();
   }
 
-  $('enzyme').addEventListener('change', function () {
+  /* Zet PAM, spacerlengte en scaffold op de waarden van het gekozen enzym. */
+  function applyEnzyme() {
     var v = $('enzyme').value;
-    updateEnzNote();
     if (v === 'custom') return;
     var st = E.crisprForEnzyme(v);
     $('pam').value = st.pam;
     $('pamside').value = String(st.pam_side);
     $('spmin').value = st.spacer_len[0];
     $('spmax').value = st.spacer_len[1];
+    $('scaffold').value = st.scaffold || '';
+    updateScaffoldLen();
+  }
+
+  function cleanScaffold() {
+    return String($('scaffold').value).toUpperCase()
+      .replace(/T/g, 'U').replace(/[^ACGU]/g, '');
+  }
+
+  function updateScaffoldLen() {
+    var sc = cleanScaffold();
+    $('scaffoldlen').innerHTML = sc
+      ? 'scaffold <b>' + sc.length + ' nt</b> &middot; volledig crRNA wordt <b>' +
+        (sc.length + (+$('spmax').value || 0)) + ' nt</b>'
+      : 'Geen scaffold: alleen de spacer wordt getoond. Plak hier de repeat of het sgRNA-scaffold van je leverancier.';
+  }
+
+  $('enzyme').addEventListener('change', function () {
+    updateEnzNote();
+    applyEnzyme();
   });
+  $('scaffold').addEventListener('input', updateScaffoldLen);
   ['pam', 'pamside', 'spmin', 'spmax'].forEach(function (id) {
     $(id).addEventListener('input', function () {
       var v = $('enzyme').value;
@@ -1420,8 +1499,13 @@ footer.foot li { margin-bottom: 3px; }
   fillEnzymes();
   applyTemp();
   loadForm();
+  if (!$('enzyme').value) {            // opgeslagen keuze bestaat niet meer
+    $('enzyme').value = DEFAULT_ENZYME;
+    applyEnzyme();
+  }
   updateEnzNote();
   updateTmHint();
+  updateScaffoldLen();
   $('seq').value = '>demo_target synthetisch testfragment 700 bp\n' + DEMO;
   state.isDemo = true;
   updateMeta();

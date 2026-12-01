@@ -105,29 +105,53 @@ zijn voor Cas12a het sterkst, ook binnen het ruimere `NTTN`.
 
 ## Andere enzymen
 
-| preset | PAM | zijde | spacer | thermostabiel |
-|--------|-----|-------|--------|---------------|
-| `cas12a-nttn` | NTTN | 5' | 20–23 | nee |
-| `cas12a-tttv` | TTTV | 5' | 20–23 | nee |
-| `lbcas12a` | TTTV | 5' | 20–23 | nee |
-| `ascas12a` | TTTV | 5' | 20–23 | nee |
-| `aapcas12b` | TTN | 5' | 20 | tot ~60 °C |
-| `aaccas12b` | TTN | 5' | 20 | tot ~60 °C |
-| `bthcas12b` | ATTN | 5' | 19–20 | tot ~60 °C |
-| `spcas9` | NGG | 3' | 20 | nee |
+| preset | PAM | spacer | scaffold | thermostabiel |
+|--------|-----|--------|----------|---------------|
+| `aapcas12b` | TTN | 20 | 91 nt | tot ~60 °C |
+| `aaccas12b` | TTN | 20 | 91 nt | tot ~60 °C |
+| `bthcas12b` | ATTN | 19–20 | — | tot ~60 °C |
+| `lbcas12a` | TTTV | 20–23 | 21 nt | nee |
+| `ascas12a` | TTTV | 20–23 | 20 nt | nee |
+| `cas12a-nttn` | NTTN | 20–23 | 21 nt | nee |
+| `cas12a-tttv` | TTTV | 20–23 | 21 nt | nee |
+| `spcas9` | NGG (3') | 20 | — | nee |
+
+Het standaardenzym is `aapcas12b`. De webversie toont alleen de eerste vijf;
+de rest blijft via `--enzyme` beschikbaar in de Python-versie.
+
+### Scaffolds
+
+Het scaffold is het constante deel dat 5' van de spacer komt; samen vormen ze
+het crRNA dat je bestelt.
+
+- **Cas12b** (`aapcas12b`, `aaccas12b`): 91 nt, gevolgd door een spacer van
+  20 nt, dus een sgRNA van 111 nt. Letterlijk overgenomen uit de Materials and
+  Methods van de STOPCovid-publicatie (Joung et al., [PMC7273289][stop]),
+  waar het staat als "AapCas12b Guide RNA targeting SARS-CoV-2 N gene". Het is
+  het AacCas12b-scaffold: de auteurs vonden dat dat beter werkte dan het
+  eerder gepubliceerde AapCas12b-scaffold.
+- **Cas12a**: de gangbare mature direct repeat, 21 nt voor LbCas12a
+  (`UAAUUUCUACUAAGUGUAGAU`) en 20 nt voor AsCas12a
+  (`UAAUUUCUACUCUUGUAGAU`).
+- **BthCas12b**: niet ingevuld. Het scaffold staat alleen in de supplementaire
+  data van Teng et al. (2019) en is hier niet geverifieerd; vul het zelf in.
+
+In de webversie is het scaffold een bewerkbaar veld, zodat je het scaffold van
+je eigen leverancier kunt gebruiken. Controleer het hoe dan ook tegen hun
+protocol voordat je bestelt.
+
+[stop]: https://pmc.ncbi.nlm.nih.gov/articles/PMC7273289/
 
 ```bash
---enzyme aapcas12b --reaction-temp 60
---pam TTN --pam-side 5 --spacer-len 20,20   # alles los instelbaar
+--enzyme aapcas12b --reaction-temp 60        # standaard
+--pam TTN --pam-side 5 --spacer-len 20,20    # alles los instelbaar
 ```
 
 **Over Cas12b.** AapCas12b (*Alicyclobacillus acidiphilus*) is het enzym uit
 STOPCovid en is gemaakt voor one-pot RT-LAMP. De PAM is 5'-TTN, ruimer dan de
-TTTV van Cas12a, dus je vindt vrijwel altijd een plek in de core. Twee dingen
-om te weten: Cas12b gebruikt een lang, enzym-specifiek sgRNA in plaats van de
-korte crRNA-repeat van Cas12a, dus het programma geeft alleen de spacer en
-geen volledig guide-RNA. En de activiteit valt weg boven ongeveer 60 °C, dus
-zet de reactietemperatuur daaronder als je one-pot wil werken.
+TTTV van Cas12a, dus je vindt vrijwel altijd een plek in de core. De
+activiteit valt weg boven ongeveer 60 °C, dus zet de reactietemperatuur
+daaronder als je one-pot wil werken.
 
 PAM-motieven in IUPAC. `--pam-side 5` = PAM links van de protospacer
 (Cas12a), `--pam-side 3` = rechts (Cas9).

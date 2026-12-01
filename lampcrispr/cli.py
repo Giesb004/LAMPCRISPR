@@ -39,8 +39,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", help="JSON-uitvoer")
 
     g = p.add_argument_group("CRISPR")
-    g.add_argument("--enzyme", default=None,
-                   help="preset: " + ", ".join(sorted(cr.ENZYMES)))
+    g.add_argument("--enzyme", default="aapcas12b",
+                   help="preset (standaard aapcas12b): "
+                        + ", ".join(sorted(cr.ENZYMES)))
     g.add_argument("--pam", default=None, help="PAM-motief in IUPAC (bv. NTTN)")
     g.add_argument("--pam-side", type=int, choices=(5, 3), default=None,
                    help="PAM 5' (Cas12a) of 3' (Cas9) van de protospacer")
