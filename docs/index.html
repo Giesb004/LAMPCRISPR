@@ -534,7 +534,42 @@ footer.foot { margin-top: 30px; border-top: 1px solid var(--line); padding-top: 
 footer.foot h3 { font-size: 12.5px; color: var(--fg); margin-bottom: 5px; }
 footer.foot ul { margin: 0 0 14px; padding-left: 18px; }
 footer.foot li { margin-bottom: 3px; }
-.foot-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 28px; }
+.foot-intro { margin: 0 0 10px; }
+/* Eén kolom, bewust. Met CSS-kolommen springen de kopjes van de ene kolom
+   naar de andere zodra je er een openklapt, en met een grid wacht een dicht
+   kopje op de hoogte van het open kopje ernaast - dat gaf een gat van
+   honderden pixels. Dichtgeklapt kost deze lijst ~290 px tegen ~220 px voor
+   drie kolommen, en dat is de stabiliteit waard. De tekst zelf wordt
+   begrensd, anders worden de regels op een breed scherm te lang. */
+.foot-cats { max-width: 78ch; }
+details.cat { border-top: 1px solid var(--line-soft); }
+details.cat > summary {
+  cursor: pointer;
+  padding: 7px 0;
+  color: var(--fg);
+  font-weight: 500;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+details.cat > summary::-webkit-details-marker { display: none; }
+details.cat > summary::before {
+  content: "\25B8";
+  color: var(--accent);
+  font-size: 10px;
+  width: 9px;
+  flex: none;
+}
+details.cat[open] > summary::before { content: "\25BE"; }
+.cat-gist { color: var(--fg-dim); font-weight: 400; font-size: 11.5px; }
+details.cat[open] .cat-gist { display: none; }
+details.cat > p { margin: 6px 0 2px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
+details.cat > p.doet { color: var(--accent); }
+details.cat > p.doetniet { color: var(--warn); }
+details.cat > ul { margin: 0 0 8px; }
+.mono { font-family: var(--mono); }
 .empty { color: var(--fg-dim); padding: 26px 14px; text-align: center; }
 .spin { display: inline-block; width: 11px; height: 11px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: sp .7s linear infinite; vertical-align: -1px; margin-right: 7px; }
 @keyframes sp { to { transform: rotate(360deg); } }
@@ -740,38 +775,104 @@ footer.foot li { margin-bottom: 3px; }
       <div id="results"><div class="panel"><div class="empty">Nog geen resultaten.</div></div></div>
 
       <footer class="foot">
-        <div class="foot-cols">
-          <div>
-            <h3>Wat dit niet doet</h3>
+        <p class="foot-intro">Wat deze tool wel en niet doet, per onderwerp. Elk kopje klapt open.</p>
+        <div class="foot-cats">
+
+          <details class="cat">
+            <summary>Tm en reactiecondities<span class="cat-gist">nearest-neighbour, vensters schuiven mee met het zout</span></summary>
+            <p class="doet">Wel</p>
             <ul>
-              <li>Geen specificiteitscheck: er wordt niet tegen een genoom geBLAST. Controleer primers en crRNA zelf op off-targets.</li>
-              <li>Geen harde afwijzing op dimeren. &Delta;G37 van kruisdimeren en haarspelden wordt w&eacute;l berekend en per set gemeld, maar weegt alleen mee in de score: op de drempels die vaak geadviseerd worden (&minus;5 tot &minus;6 kcal/mol) zou ~90% van de gepubliceerde, werkende sets afvallen.</li>
-              <li>Het dimeermodel telt alleen aaneengesloten paringen; bulges, interne loops en mismatch-parameters zitten er niet in.</li>
-              <li>Geen secundaire structuur van het target.</li>
+              <li>Nearest-neighbour met de SantaLucia (1998) unified parameters en entropie-gebaseerde zoutcorrectie; gelijk aan Biopython <span class="mono">Tm_NN</span> tot &lt; 0,01 &deg;C bij dezelfde condities.</li>
+              <li>Mg&sup2;&#8314; via [Na&#8314;]eq = [Na&#8314;] + 120&middot;&radic;([Mg&sup2;&#8314;]&minus;[dNTP]). De Tm-vensters zijn geijkt bij 250 nM, 50 mM Na&#8314; en geen Mg&sup2;&#8314;, en schuiven mee als je die condities verandert &mdash; met 8 mM Mg&sup2;&#8314; ruim 10 &deg;C. Zo komen er dezelfde primers uit en horen de getoonde Tm's bij de reactie.</li>
+              <li>Een lagere reactietemperatuur verruimt het venster alleen naar beneden en laat de voorkeur op primers van normale lengte staan: de eis is dat primers annealen bij de reactie, niet dat ze er precies op smelten. Boven 65 &deg;C schuift het hele venster wel mee.</li>
+            </ul>
+            <p class="doetniet">Niet</p>
+            <ul>
               <li>Geen Tm voor FIP en BIP als geheel &mdash; alleen voor de losse delen (F1c, F2, B1c, B2), zoals Primer Explorer dat ook doet.</li>
-              <li>Geen eis op de Tm-spreiding binnen een set &mdash; alleen een melding boven 8 &deg;C. De strafterm trekt elke primer naar het midden van zijn venster, waardoor de spreiding normaal rond 4 &deg;C uitkomt tegen een mediaan van 5,9 &deg;C in gepubliceerde sets; de uitschieters komen vrijwel altijd van een loop-primer uit het nood-venster, en die wil je houden.</li>
-              <li><strong>De crRNA-score is geen activiteitsvoorspelling.</strong> Bij Cas12a kan &eacute;&eacute;n base het verschil maken tussen niets en volledige activiteit, en dat effect hangt af van de omringende basen: in Creutzburg et al. (NAR 2020) gaf spacer Sp8 0% terwijl Sp12 tot de snelste hoorde, bij vier basen verschil. Niemand kan dat voorspellen. Bestel twee of drie kandidaten en vergelijk ze nat.</li>
-              <li>Geen RNA-vouwing. Of de spacer met het scaffold kan paren wordt geschat met aaneengesloten Watson-Crick-paring, niet met een partitiefunctie; basenparings-kansen en vouwenergie&euml;n zitten er niet in.</li>
-              <li>Geen specificiteitscheck op het crRNA zelf. Een protospacer die elders in de achtergrond voorkomt wordt niet opgemerkt.</li>
-              <li>Niet nat gevalideerd. Dit is een designhulpmiddel.</li>
+              <li>Geen eis op de Tm-spreiding binnen een set, alleen een melding boven 8 &deg;C. De strafterm trekt elke primer naar het midden van zijn venster, waardoor de spreiding normaal rond 4 &deg;C uitkomt tegen een mediaan van 5,9 &deg;C in gepubliceerde sets; de uitschieters komen vrijwel altijd van een loop-primer uit het nood-venster, en die wil je houden.</li>
             </ul>
-          </div>
-          <div>
-            <h3>Methode</h3>
+          </details>
+
+          <details class="cat">
+            <summary>&Delta;G van de primereinden<span class="cat-gist">&minus;4,0 kcal/mol, maar alleen waar het eind verlengd wordt</span></summary>
+            <p class="doet">Wel</p>
             <ul>
-              <li>Tm: nearest-neighbour met SantaLucia (1998) unified parameters en entropie-gebaseerde zoutcorrectie; gelijk aan Biopython <span style="font-family:var(--mono)">Tm_NN</span> tot &lt;0,01 &deg;C bij dezelfde condities.</li>
-              <li>Mg&sup2;&#8314; via [Na&#8314;]eq = [Na&#8314;] + 120&middot;&radic;([Mg&sup2;&#8314;]&minus;[dNTP]). De Tm-vensters zijn geijkt bij 250 nM, 50 mM Na&#8314;, geen Mg&sup2;&#8314;, en schuiven mee als je die condities verandert &mdash; met 8 mM Mg&sup2;&#8314; ruim 10 &deg;C. Zo komen er dezelfde primers uit en horen de getoonde Tm's bij de reactie.</li>
-              <li>3'-eind &Delta;G37 &le; &minus;4,0 kcal/mol, gelijk aan Primer Explorer en de NEB-tool; voor F1c/B1c daarnaast 5'-eind &le; &minus;4,0, want dat eind vormt in FIP/BIP de lus. Op de 220 gepubliceerde primers met een vrij 3'-eind faalt er precies &eacute;&eacute;n, en op 82 F1c/B1c-primers haalt 100% de 5'-drempel.</li>
-              <li>crRNA-keuze: de spacer mag niet paren met het crRNA-scaffold. Cas12a heeft de pseudoknoop van zijn direct repeat nodig om een werkend complex te vormen, en elk stuk RNA dat daarmee kan paren verstoort dat &mdash; de spacer zelf inbegrepen (Creutzburg et al., NAR 2020). Paring van meer dan 4 nt met de PAM-proximale seed (positie 1&ndash;6) keurt een plek af; paring verderop wordt gestraft. Bij een Cas12b-sgRNA van 91 nt wordt alleen gestraft, want dat bewijs gaat over de korte Cas12a-repeat.</li>
-              <li>PAM-voorkeur komt van het enzym en geldt alleen waar het filter ruimer is dan de voorkeur: bij een filter van TTTV valt er niets te verkiezen, bij NTTN is TTTV de voorkeur, en bij het TTN-filter van Cas12b is ATTN de voorkeur &mdash; dat is de gepubliceerde PAM van de zusterorthologen BthCas12b en BhCas12b v4. Die voorkeur kijkt een base verder naar 5' dan het filter afdwingt.</li>
-              <li>Dimeren en haarspelden: &Delta;G37 van de best passende uitlijning met dezelfde nearest-neighbour stapelingsenergie&euml;n. Dimeren waar een 3'-eind in zit worden apart gerapporteerd, want die kunnen verlengd worden.</li>
-              <li>Afstands- en Tm-criteria volgen de Primer Explorer-conventies; het F2&ndash;F1c venster is geijkt op 41 gepubliceerde sets. Let op de meetlat: de literatuurnorm van 40&ndash;60 nt is gemeten van 5'-eind tot 5'-eind, wij rekenen intern tot het verre eind van F1c (55&ndash;90 nt). Per set staan beide getallen.</li>
-              <li>De core tussen F1c en B1c komt in de dumbbell-steel terecht, en een langere steel vertraagt de amplificatie. Elk nt boven de kleinste core waarin PAM en protospacer passen kost 0,15 strafpunt, zodat korte cores bovenaan komen: zonder die straf woog core-lengte alleen mee via het amplicon (0,01/nt) en verloor ze altijd van de crRNA-score. Gepubliceerde sets houden daar mediaan 8 nt, p95 28, maximaal 32.</li>
-              <li>Lengte 18&ndash;25 nt (loop 18&ndash;26). De ondergrens is er voor de specificiteit: een 16-mer komt in een humaan genoom naar verwachting ~1,4 keer voor, een 18-mer 0,09 keer. De bovengrens volgt de praktijk: 23% van de 302 gepubliceerde primers is langer dan 22 nt, want op een AT-rijk target haal je het Tm-venster anders niet.</li>
-              <li>Een lagere reactietemperatuur verruimt het Tm-venster alleen naar beneden en laat de voorkeur op primers van normale lengte staan; de eis is dat primers annealen bij de reactie, niet dat ze er precies op smelten. Boven 65 &deg;C schuift het hele venster wel mee.</li>
-              <li>Deze pagina rekent met dezelfde code als de Python-versie; de uitkomsten zijn op zeven testscenario's identiek.</li>
+              <li>3'-eind &Delta;G37 (laatste 5 nt) &le; &minus;4,0 kcal/mol, dezelfde drempel als Primer Explorer en de NEB-tool, en alleen op de primers waarvan het 3'-eind ook echt verlengd wordt: F3/B3, F2/B2 en LF/LB.</li>
+              <li>Voor F1c/B1c in plaats daarvan het 5'-eind &le; &minus;4,0, want dat eind vormt in FIP/BIP de lus; hun 3'-eind ligt midden in het molecuul en wordt nooit verlengd.</li>
+              <li>Op de 220 gepubliceerde primers met een vrij 3'-eind faalt er precies &eacute;&eacute;n, en op 82 F1c/B1c-primers haalt 100 % de 5'-drempel.</li>
             </ul>
-          </div>
+          </details>
+
+          <details class="cat">
+            <summary>Dimeren en haarspelden<span class="cat-gist">gemeld en meegewogen, niet afgekeurd</span></summary>
+            <p class="doet">Wel</p>
+            <ul>
+              <li>&Delta;G37 van de best passende uitlijning, met dezelfde nearest-neighbour stapelingsenergie&euml;n als de Tm. Dimeren waar een 3'-eind in zit worden apart gerapporteerd, want die kunnen verlengd worden.</li>
+            </ul>
+            <p class="doetniet">Niet</p>
+            <ul>
+              <li>Geen harde afwijzing. Het weegt mee in de score zodat schonere sets bovenaan komen: op de drempels die vaak geadviseerd worden (&minus;5 tot &minus;6 kcal/mol) zou ~90 % van de gepubliceerde, werkende sets afvallen.</li>
+              <li>Het model telt alleen aaneengesloten paringen; bulges, interne loops en mismatch-parameters zitten er niet in.</li>
+            </ul>
+          </details>
+
+          <details class="cat">
+            <summary>Lengte en GC<span class="cat-gist">18&ndash;25 nt, GC 30&ndash;70 %</span></summary>
+            <p class="doet">Wel</p>
+            <ul>
+              <li>Lengte 18&ndash;25 nt, loop-primers 18&ndash;26. De ondergrens is er voor de specificiteit: een 16-mer komt in een humaan genoom naar verwachting ~1,4 keer voor, een 18-mer 0,09 keer. De bovengrens volgt de praktijk: 23 % van de 302 gepubliceerde primers is langer dan 22 nt, want op een AT-rijk target haal je het Tm-venster anders niet.</li>
+              <li>GC 30&ndash;70 % als venster, met een straf richting 50 %; geen homopolymeer langer dan 4 nt.</li>
+            </ul>
+          </details>
+
+          <details class="cat">
+            <summary>Afstanden en de core<span class="cat-gist">let op de meetlat bij F2&rarr;F1c</span></summary>
+            <p class="doet">Wel</p>
+            <ul>
+              <li>Afstands- en Tm-criteria volgen de Primer Explorer-conventies; het F2&ndash;F1c venster is geijkt op 41 gepubliceerde sets.</li>
+              <li><strong>Twee meetlatten.</strong> De literatuurnorm van 40&ndash;60 nt is gemeten van 5'-eind tot 5'-eind; wij rekenen intern tot het verre eind van F1c, en dan is hetzelfde criterium 55&ndash;90 nt. Per set staan beide getallen, met een driehoekje zodra een maat buiten de gepubliceerde praktijk valt.</li>
+              <li>De core tussen F1c en B1c komt in de dumbbell-steel terecht, en een langere steel vertraagt de amplificatie. Elk nt boven de kleinste core waarin PAM en protospacer passen kost 0,15 strafpunt, zodat korte cores bovenaan komen. Gepubliceerde sets houden daar mediaan 8 nt, p95 28, maximaal 32.</li>
+            </ul>
+          </details>
+
+          <details class="cat">
+            <summary>Keuze van het crRNA<span class="cat-gist">sorteert het ongunstige weg, voorspelt geen activiteit</span></summary>
+            <p class="doet">Wel</p>
+            <ul>
+              <li>De spacer mag niet paren met het crRNA-scaffold. Cas12a heeft de pseudoknoop van zijn direct repeat nodig om een werkend complex te vormen, en elk stuk RNA dat daarmee kan paren verstoort dat &mdash; de spacer zelf inbegrepen (Creutzburg et al., NAR 2020). Paring van meer dan 4 nt met de PAM-proximale seed (positie 1&ndash;6) keurt een plek af; paring verderop wordt gestraft. Bij een Cas12b-sgRNA van 91 nt wordt alleen gestraft, want dat bewijs gaat over de korte Cas12a-repeat.</li>
+              <li>De PAM-voorkeur komt van het enzym en geldt alleen waar het filter ruimer is dan de voorkeur: bij een filter van TTTV valt er niets te verkiezen, bij NTTN is TTTV de voorkeur, en bij het TTN-filter van Cas12b is ATTN de voorkeur &mdash; de gepubliceerde PAM van de zusterorthologen BthCas12b en BhCas12b v4. Die voorkeur kijkt een base verder naar 5' dan het filter afdwingt.</li>
+            </ul>
+            <p class="doetniet">Niet</p>
+            <ul>
+              <li><strong>De score is geen activiteitsvoorspelling.</strong> Bij Cas12a kan &eacute;&eacute;n base het verschil maken tussen niets en volledige activiteit, en dat effect hangt af van de omringende basen: in Creutzburg et al. gaf spacer Sp8 0 % terwijl Sp12 tot de snelste hoorde, bij vier basen verschil. Niemand kan dat voorspellen. Bestel twee of drie kandidaten en vergelijk ze nat.</li>
+              <li>Geen RNA-vouwing. Of de spacer met het scaffold kan paren wordt geschat met aaneengesloten Watson-Crick-paring, niet met een partitiefunctie; basenparings-kansen en vouwenergie&euml;n zitten er niet in.</li>
+              <li>Geen PAM-variant wordt uitgesloten. Er bestaat een rapport dat CTT*, GTTA, GTTC en *TTT zwak of inactief noemt voor AacCas12b en AapCas12b, maar dat was hier niet op het primaire artikel na te kijken.</li>
+            </ul>
+          </details>
+
+          <details class="cat">
+            <summary>Specificiteit en het target<span class="cat-gist">hier zit de grootste leegte</span></summary>
+            <p class="doetniet">Niet</p>
+            <ul>
+              <li>Geen specificiteitscheck: er wordt niet tegen een genoom geBLAST. Controleer primers en crRNA zelf op off-targets. De lengtevloer van 18 nt is de enige benadering die erin zit.</li>
+              <li>Geen specificiteitscheck op het crRNA zelf. Een protospacer die elders in de achtergrond voorkomt wordt niet opgemerkt.</li>
+              <li>Geen secundaire structuur van het target. De literatuur raadt aan sterk gevouwen regio's te vermijden; hier wordt alleen naar de primers zelf gekeken.</li>
+            </ul>
+          </details>
+
+          <details class="cat">
+            <summary>Status van de tool<span class="cat-gist">designhulpmiddel, niet nat gevalideerd</span></summary>
+            <p class="doet">Wel</p>
+            <ul>
+              <li>Deze pagina rekent met dezelfde code als de Python-versie; de uitkomsten zijn op alle testscenario's identiek.</li>
+              <li>De criteria zijn geijkt op 41 gepubliceerde LAMP-sets, waarvan er nu 25 volledig aan alle criteria voldoen.</li>
+            </ul>
+            <p class="doetniet">Niet</p>
+            <ul>
+              <li>Niet nat gevalideerd. Dit is een designhulpmiddel, geen garantie dat een set werkt.</li>
+            </ul>
+          </details>
+
         </div>
       </footer>
     </div>
