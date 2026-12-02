@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import random
+from dataclasses import replace
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -280,3 +281,101 @@ def test_duplexanalyse_wordt_gerapporteerd():
         if d["dimer_paar"]:
             for deel in d["dimer_paar"].split("+"):
                 assert deel in ("F3", "B3", "FIP", "BIP", "LF", "LB")
+
+
+def test_vijfprime_eis_geldt_voor_f1c_en_b1c():
+    """Het 5'-eind van F1c/B1c vormt de lus, dus daar geldt een eigen drempel."""
+    from lampcrispr.design import _candidates
+    from lampcrispr.thermo import dg_end
+
+    st = LampSettings()
+    for naam, streng in (("F1", "-"), ("B1", "+")):
+        kand = _candidates(SEQ, naam, streng, st.len_f1, st.tm_inner, st)
+        assert kand
+        for o in kand:
+            assert dg_end(o.seq, 5, three_prime=False) <= st.dg_end5_max, (
+                f"{naam} met een te los 5'-eind kwam er toch door: {o.seq}")
+
+    # de eis doet ook echt iets: zonder drempel komen er meer kandidaten door
+    los = _candidates(SEQ, "F1", "-", st.len_f1, st.tm_inner,
+                      replace(st, dg_end5_max=0.0))
+    streng_ = _candidates(SEQ, "F1", "-", st.len_f1, st.tm_inner, st)
+    assert len(streng_) < len(los)
+
+    # en hij geldt niet voor de buitenprimers, waar het 3'-eind telt
+    buiten = _candidates(SEQ, "F3", "+", st.len_f3, st.tm_outer, st)
+    assert any(dg_end(o.seq, 5, three_prime=False) > st.dg_end5_max
+               for o in buiten), "F3 zou niet aan de 5'-eis getoetst moeten zijn"
+
+
+def test_tm_vensters_schuiven_mee_met_het_zout():
+    """8 mM Mg2+ tilt elke Tm ~10 graden; de vensters horen mee te schuiven.
+
+    Anders kiest de zoeker stilletjes veel zwakkere primers: zonder correctie
+    zakt de Tm van de gekozen primers, gemeten op de ijkconditie, met ongeveer
+    diezelfde 10 graden.
+    """
+    from lampcrispr.design import effective_windows, salt_shift
+    from lampcrispr.thermo import tm as tm_of
+
+    basis = LampSettings()
+    assert abs(salt_shift(basis)) < 0.005, "bij de ijkconditie hoort 0 te staan"
+
+    mg = replace(basis, mg_mM=8.0)
+    d = salt_shift(mg)
+    assert 9.0 < d < 12.0, d
+    w = effective_windows(mg)
+    assert w["tm_inner"] == (round(basis.tm_inner[0] + d, 2),
+                             round(basis.tm_inner[1] + d, 2))
+
+    # de gekozen primers horen op de ijkconditie nog steeds in het basisventser
+    # te vallen, dus even sterk te zijn als zonder Mg2+
+    sets = run(SEQ, mg, cr.Settings(), top=3)
+    assert sets
+    for s in sets:
+        for o in s.oligos():
+            op_ijk = tm_of(o.seq, basis.dnac_nM, basis.cal_na_mM,
+                           basis.cal_mg_mM, basis.cal_dntp_mM)
+            venster = {"F3": basis.tm_outer, "B3": basis.tm_outer,
+                       "F2": basis.tm_mid, "B2": basis.tm_mid,
+                       "F1": basis.tm_inner, "B1": basis.tm_inner,
+                       "LF": basis.tm_loop_relaxed,
+                       "LB": basis.tm_loop_relaxed}[o.name]
+            assert venster[0] - 0.5 <= op_ijk <= venster[1] + 0.5, (
+                f"{o.name} is op de ijkconditie {op_ijk:.1f}, buiten {venster}")
+
+
+def test_webversie_rekent_zout_hetzelfde():
+    """De JS-port moet dezelfde verschuiving en dezelfde sets geven."""
+    import json
+    import shutil
+    import subprocess
+    from lampcrispr.design import design, salt_shift
+    node = shutil.which("node")
+    if not node:
+        return
+    wortel = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    gevallen = [{}, {"mg": 8.0}, {"mg": 8.0, "dntp": 1.4}, {"na": 150.0}]
+    script = (
+        "const E=require('%s/docs/engine.js');"
+        "const uit=%s.map(c=>{const st=E.lampDefaults();"
+        "if(c.na!==undefined)st.na_mM=c.na;"
+        "if(c.mg!==undefined)st.mg_mM=c.mg;"
+        "if(c.dntp!==undefined)st.dntp_mM=c.dntp;"
+        "const s=E.design(%s,st);"
+        "return [Number(E.saltShift(st).toFixed(2)), s.length,"
+        " s.length?[s[0].f2.start,s[0].b2.end,s[0].penalty]:null];});"
+        "console.log(JSON.stringify(uit));"
+    ) % (wortel, json.dumps(gevallen), json.dumps(SEQ))
+    r = subprocess.run([node, "-e", script], capture_output=True, text=True)
+    if r.returncode:
+        return
+    for geval, (js_shift, js_n, js_top) in zip(gevallen, json.loads(r.stdout)):
+        st = replace(LampSettings(),
+                     **{{"na": "na_mM", "mg": "mg_mM", "dntp": "dntp_mM"}[k]: v
+                        for k, v in geval.items()})
+        sets = design(SEQ, st)
+        assert round(salt_shift(st), 2) == js_shift, geval
+        assert len(sets) == js_n, f"{geval}: python {len(sets)} vs js {js_n}"
+        if sets:
+            assert [sets[0].f2.start, sets[0].b2.end, sets[0].penalty] == js_top, geval

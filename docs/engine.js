@@ -285,10 +285,20 @@
       tm_outer: [50.0, 60.0], tm_mid: [50.0, 60.0], tm_inner: [54.0, 64.0],
       tm_loop: [53.0, 62.0], tm_loop_relaxed: [47.0, 67.0],
       gc: [30.0, 70.0], max_homopolymer: 4, dg_end_max: -3.5,
+      /* Het 5'-eind van F1c/B1c wordt in FIP/BIP het eind dat de lus vormt,
+       * dus daar telt stabiliteit; bij de andere primers is het 3'-eind het
+       * eind dat verlengd wordt en dat dekt dg_end_max al af. Primer Explorer
+       * en de NEB-tool hanteren hier -4,0. Op 82 gepubliceerde F1c/B1c-primers
+       * haalt 100% die drempel en blijven alle 41 sets overeind; dezelfde eis
+       * op alle primers zou 8 van de 41 sets wegstrepen. */
+      dg_end5_max: -4.0,
       f2_to_f1: [55, 90], gap_f3_f2: [0, 60], amplicon: [120, 200],
       core: [0, 100], max_f3_b3: 300, loop_room_any: 0,
       loop_room_target: 22, dedupe_grid: 4,
       dnac_nM: 250.0, na_mM: 50.0, mg_mM: 0.0, dntp_mM: 0.0,
+      /* De condities waarbij de Tm-vensters hierboven geijkt zijn; wijkt de
+       * reactie hiervan af, dan schuiven de vensters mee (zie saltShift). */
+      cal_dnac_nM: 250.0, cal_na_mM: 50.0, cal_mg_mM: 0.0, cal_dntp_mM: 0.0,
       per_anchor: 25, per_pos: 8, max_sets: 1500, max_half_sets: 1500,
       min_separation: 40,
       /* p90 over 41 gepubliceerde sets: daaronder zit 10% van wat aantoonbaar
@@ -311,6 +321,45 @@
       tm_loop: [base.tm_loop[0] + d, base.tm_loop[1] + d],
       tm_loop_relaxed: [base.tm_loop_relaxed[0] + d, base.tm_loop_relaxed[1] + d]
     };
+  }
+
+  /* De Tm-vensters horen bij vaste condities (50 mM Na+, geen Mg2+, 250 nM).
+   * Verandert iemand die, dan schuift elke Tm mee: met 8 mM Mg2+ ruim 10
+   * graden. Met onveranderde vensters zou de zoeker dan 10 graden zwakkere
+   * primers kiezen zonder dat er iets zichtbaar misgaat. Daarom schuiven de
+   * vensters even hard mee als de Tm van een representatieve LAMP-primer. */
+  var REF_OLIGO = 'ACGTGACCTGATCGAATCGGTT';   /* 22 nt, 50% GC */
+  var TM_VELDEN = ['tm_outer', 'tm_mid', 'tm_inner', 'tm_loop',
+                   'tm_loop_relaxed'];
+
+  function saltShift(st) {
+    return tm(REF_OLIGO, st.dnac_nM, st.na_mM, st.mg_mM, st.dntp_mM)
+         - tm(REF_OLIGO, st.cal_dnac_nM, st.cal_na_mM, st.cal_mg_mM,
+              st.cal_dntp_mM);
+  }
+
+  function effectiveWindows(st) {
+    var d = saltShift(st);
+    var uit = {};
+    for (var i = 0; i < TM_VELDEN.length; i++) {
+      var f = TM_VELDEN[i];
+      uit[f] = [rnd(st[f][0] + d, 2), rnd(st[f][1] + d, 2)];
+    }
+    return uit;
+  }
+
+  function withSaltWindows(st) {
+    var d = saltShift(st);
+    if (Math.abs(d) < 0.005) return st;
+    var uit = {};
+    for (var k in st) { if (st.hasOwnProperty(k)) uit[k] = st[k]; }
+    var w = effectiveWindows(st);
+    for (var f in w) { if (w.hasOwnProperty(f)) uit[f] = w[f]; }
+    uit.cal_na_mM = st.na_mM;
+    uit.cal_mg_mM = st.mg_mM;
+    uit.cal_dntp_mM = st.dntp_mM;
+    uit.cal_dnac_nM = st.dnac_nM;
+    return uit;
   }
 
   function tmOf(st, seq) {
@@ -348,6 +397,8 @@
         if (!(tmLo <= t && t <= tmHi)) continue;
         var dg3 = dgEnd(primer, 5, true);
         if (dg3 > st.dg_end_max) continue;
+        if ((name === 'F1' || name === 'B1')
+            && dgEnd(primer, 5, false) > st.dg_end5_max) continue;
         var pen = Math.abs(t - tmOpt) * 1.0 + Math.abs(gc - 50.0) * 0.05;
         var sc = maxSelfComplement(primer, 5);
         if (sc) pen += (sc - 4) * 0.8;
@@ -575,7 +626,7 @@
   }
 
   function design(seq, st) {
-    st = st || lampDefaults();
+    st = withSaltWindows(st || lampDefaults());
     seq = seq.toUpperCase();
     var loopCache = new Map();
     var fHalf = buildFHalf(seq, st);
@@ -1142,7 +1193,8 @@
     lampDefaults: lampDefaults, crisprDefaults: crisprDefaults,
     crisprForEnzyme: crisprForEnzyme, ENZYMES: ENZYMES,
     UI_ENZYMES: UI_ENZYMES,
-    windowsForTemp: windowsForTemp, PLACEMENTS: PLACEMENTS,
+    windowsForTemp: windowsForTemp, effectiveWindows: effectiveWindows,
+    saltShift: saltShift, PLACEMENTS: PLACEMENTS,
     dimerDg: dimerDg, hairpinDg: hairpinDg, checkDuplexes: checkDuplexes,
     constrain: constrain,
     candidates: candidates, design: design, setOligos: setOligos,

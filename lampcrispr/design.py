@@ -16,10 +16,43 @@ Primers:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field, asdict, replace
 
 from .thermo import (dg_end, gc_percent, max_homopolymer, max_self_complement,
                      revcomp, tm)
+
+
+# De Tm-vensters hieronder zijn geijkt bij 50 mM Na+, geen Mg2+, 250 nM oligo.
+# Verandert iemand die condities, dan schuift elke Tm mee en zouden de vensters
+# ineens iets anders betekenen: met 8 mM Mg2+ stijgt elke Tm ruim 10 graden, en
+# met onveranderde vensters kiest de zoeker dan 10 graden zwakkere primers
+# zonder dat er iets zichtbaar misgaat. Daarom schuiven de vensters mee met de
+# condities, even hard als de Tm van een representatieve LAMP-primer.
+REF_OLIGO = "ACGTGACCTGATCGAATCGGTT"   # 22 nt, 50% GC
+
+
+def salt_shift(st: "Settings") -> float:
+    """Hoeveel de Tm-schaal verschoven is t.o.v. waar de vensters bij horen."""
+    return (tm(REF_OLIGO, st.dnac_nM, st.na_mM, st.mg_mM, st.dntp_mM)
+            - tm(REF_OLIGO, st.cal_dnac_nM, st.cal_na_mM, st.cal_mg_mM,
+                 st.cal_dntp_mM))
+
+
+def effective_windows(st: "Settings") -> dict:
+    """De Tm-vensters waar design() echt mee rekent, condities meegerekend."""
+    d = salt_shift(st)
+    velden = ("tm_outer", "tm_mid", "tm_inner", "tm_loop", "tm_loop_relaxed")
+    return {f: (round(getattr(st, f)[0] + d, 2), round(getattr(st, f)[1] + d, 2))
+            for f in velden}
+
+
+def _with_salt_windows(st: "Settings") -> "Settings":
+    d = salt_shift(st)
+    if abs(d) < 0.005:
+        return st
+    return replace(st, cal_na_mM=st.na_mM, cal_mg_mM=st.mg_mM,
+                   cal_dntp_mM=st.dntp_mM, cal_dnac_nM=st.dnac_nM,
+                   **effective_windows(st))
 
 
 # --------------------------------------------------------------------------
@@ -49,6 +82,13 @@ class Settings:
     gc: tuple[float, float] = (30.0, 70.0)   # 302 gepubliceerde primers: p5 33, p95 65
     max_homopolymer: int = 4          # 5+ identieke basen wordt afgekeurd
     dg_end_max: float = -3.5          # 3'-eind dG37 moet hier onder liggen
+    # Het 5'-eind van F1c/B1c wordt in FIP/BIP het eind dat de lus vormt, dus
+    # daar telt stabiliteit; bij de andere primers is het 3'-eind het eind dat
+    # verlengd wordt, en dat dekt de regel hierboven al af. Primer Explorer en
+    # de NEB-tool hanteren hier -4,0. Op 82 gepubliceerde F1c/B1c-primers haalt
+    # 100% die drempel en blijven alle 41 sets overeind; dezelfde eis op alle
+    # primers zou 8 van de 41 sets wegstrepen.
+    dg_end5_max: float = -4.0
 
     # afstanden (nt)
     f2_to_f1: tuple[int, int] = (55, 90)      # F1.end - F2.start; gepubliceerd
@@ -67,6 +107,13 @@ class Settings:
     na_mM: float = 50.0
     mg_mM: float = 0.0
     dntp_mM: float = 0.0
+
+    # condities waarbij de Tm-vensters hierboven geijkt zijn; wijkt de reactie
+    # hiervan af, dan schuiven de vensters mee (zie salt_shift hierboven)
+    cal_dnac_nM: float = 250.0
+    cal_na_mM: float = 50.0
+    cal_mg_mM: float = 0.0
+    cal_dntp_mM: float = 0.0
 
     # zoekruimte-limieten
     max_half_sets: int = 1500
@@ -139,6 +186,9 @@ def _candidates(seq: str, name: str, strand: str, lengths: tuple[int, int],
                 continue
             dg3 = dg_end(primer, 5, three_prime=True)
             if dg3 > st.dg_end_max:
+                continue
+            if name in ("F1", "B1") and \
+                    dg_end(primer, 5, three_prime=False) > st.dg_end5_max:
                 continue
             pen = abs(t - tm_opt) * 1.0 + abs(gc - 50.0) * 0.05
             sc = max_self_complement(primer, 5)
@@ -386,7 +436,7 @@ class LampSet:
 
 
 def design(seq: str, st: Settings | None = None) -> list[LampSet]:
-    st = st or Settings()
+    st = _with_salt_windows(st or Settings())
     seq = seq.upper()
     loop_cache: dict = {}
     f_half = _build_f_half(seq, st)

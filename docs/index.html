@@ -683,6 +683,11 @@ footer.foot li { margin-bottom: 3px; }
             <div><label for="lenloop">LF / LB</label><input type="text" id="lenloop"></div>
             <div><label for="dgend">3'-eind &Delta;G max</label><input type="number" id="dgend" step="0.5"></div>
           </div>
+          <div class="row two">
+            <div><label for="dgend5">5'-eind &Delta;G max (F1c/B1c)<button type="button" class="infobtn" data-info="uitleg-dg5" aria-expanded="false" aria-controls="uitleg-dg5" title="uitleg">i</button></label><input type="number" id="dgend5" step="0.5"></div>
+            <div></div>
+          </div>
+          <div class="infotext" id="uitleg-dg5" hidden>Het 5'-eind van F1c en B1c wordt in FIP en BIP het eind dat de lus vormt, dus daar telt stabiliteit. Bij de andere primers is het 3'-eind het eind dat verlengd wordt, en dat staat hierboven. Primer Explorer en de NEB-tool hanteren hier &minus;4,0; op 82 gepubliceerde F1c/B1c-primers haalt 100% die drempel, dus hij kost geen enkele werkende set. Hij keurt wel 3 tot 6% van de kandidaten af die de zoeker anders zou overwegen.</div>
 
           <div class="subhead">Afstanden (nt)</div>
           <div class="row two">
@@ -740,7 +745,8 @@ footer.foot li { margin-bottom: 3px; }
             <h3>Methode</h3>
             <ul>
               <li>Tm: nearest-neighbour met SantaLucia (1998) unified parameters en entropie-gebaseerde zoutcorrectie; gelijk aan Biopython <span style="font-family:var(--mono)">Tm_NN</span> tot &lt;0,01 &deg;C bij dezelfde condities.</li>
-              <li>Mg&sup2;&#8314; via [Na&#8314;]eq = [Na&#8314;] + 120&middot;&radic;([Mg&sup2;&#8314;]&minus;[dNTP]).</li>
+              <li>Mg&sup2;&#8314; via [Na&#8314;]eq = [Na&#8314;] + 120&middot;&radic;([Mg&sup2;&#8314;]&minus;[dNTP]). De Tm-vensters zijn geijkt bij 250 nM, 50 mM Na&#8314;, geen Mg&sup2;&#8314;, en schuiven mee als je die condities verandert &mdash; met 8 mM Mg&sup2;&#8314; ruim 10 &deg;C. Zo komen er dezelfde primers uit en horen de getoonde Tm's bij de reactie.</li>
+              <li>3'-eind &Delta;G37 &le; &minus;3,5 kcal/mol; voor F1c/B1c daarnaast 5'-eind &le; &minus;4,0, want dat eind vormt in FIP/BIP de lus. Op 82 gepubliceerde F1c/B1c-primers haalt 100% die drempel.</li>
               <li>Dimeren en haarspelden: &Delta;G37 van de best passende uitlijning met dezelfde nearest-neighbour stapelingsenergie&euml;n. Dimeren waar een 3'-eind in zit worden apart gerapporteerd, want die kunnen verlengd worden.</li>
               <li>Afstands- en Tm-criteria volgen de Primer Explorer-conventies; het F2&ndash;F1c venster is geijkt op 41 gepubliceerde sets.</li>
               <li>Deze pagina rekent met dezelfde code als de Python-versie; de uitkomsten zijn op zeven testscenario's identiek.</li>
@@ -807,10 +813,18 @@ footer.foot li { margin-bottom: 3px; }
     if ((p = pair('core', parseInt))) st.core = p;
     st.max_f3_b3 = int('maxf3b3', 300);
     st.dg_end_max = num('dgend', -3.5);
+    st.dg_end5_max = num('dgend5', -4.0);
     st.na_mM = num('na', 50);
     st.mg_mM = num('mg', 0);
     st.dntp_mM = num('dntp', 0);
     st.dnac_nM = num('dnac', 250);
+    /* De Tm-velden tonen de vensters al bij deze condities (applyConditions),
+       dus de ijkconditie is hier gelijk aan de gekozen conditie en schuift de
+       engine niet nog een keer. */
+    st.cal_na_mM = st.na_mM;
+    st.cal_mg_mM = st.mg_mM;
+    st.cal_dntp_mM = st.dntp_mM;
+    st.cal_dnac_nM = st.dnac_nM;
     return st;
   }
 
@@ -830,8 +844,21 @@ footer.foot li { margin-bottom: 3px; }
 
   /* De Tm-vensters horen bij de reactietemperatuur: bij 65 C gelden de
    * Primer Explorer-waarden, daaronder of daarboven schuift alles mee. */
-  function applyTemp() {
+  function applyConditions() {
     var w = E.windowsForTemp(reactionTemp());
+    /* Daarbovenop de zoutconditie: de vensters zijn geijkt bij 50 mM Na+
+       zonder Mg2+, en 8 mM Mg2+ tilt elke Tm ruim 10 graden. Zonder deze
+       correctie zou de zoeker bij 8 mM Mg2+ stilletjes 10 graden zwakkere
+       primers kiezen. */
+    var cond = E.lampDefaults();
+    cond.na_mM = num('na', 50);
+    cond.mg_mM = num('mg', 0);
+    cond.dntp_mM = num('dntp', 0);
+    cond.dnac_nM = num('dnac', 250);
+    var d = E.saltShift(cond);
+    if (Math.abs(d) >= 0.005) {
+      Object.keys(w).forEach(function (f) { w[f] = [w[f][0] + d, w[f][1] + d]; });
+    }
     var fmt = function (a) {
       var r = function (x) { return (Math.round(x * 10) / 10).toString(); };
       return r(a[0]) + '-' + r(a[1]);
@@ -1007,7 +1034,13 @@ footer.foot li { margin-bottom: 3px; }
       }
     }
     if (num('mg', 0) > 0) {
-      notes.push({ kind: 'warn', text: 'Je rekent Mg<sup>2+</sup> mee in de Tm. Dat verhoogt elke Tm met ongeveer 8 &agrave; 10 &deg;C, terwijl de Primer Explorer-vensters zonder Mg<sup>2+</sup> zijn gedefinieerd. Verhoog de Tm-vensters navenant, of zet Mg<sup>2+</sup> op 0 om met de gangbare criteria te werken.' });
+      var dmg = E.saltShift((function () {
+        var c = E.lampDefaults();
+        c.na_mM = num('na', 50); c.mg_mM = num('mg', 0);
+        c.dntp_mM = num('dntp', 0); c.dnac_nM = num('dnac', 250);
+        return c;
+      })());
+      notes.push({ kind: 'info', text: 'Je rekent Mg<sup>2+</sup> mee in de Tm. Dat tilt elke Tm met ongeveer ' + dmg.toFixed(1) + ' &deg;C; de Tm-vensters zijn evenveel meegeschoven, dus er komen dezelfde primers uit. De getoonde Tm hoort nu bij de reactie zelf in plaats van bij de ijkconditie. Let op dat de vuistregel voor Mg<sup>2+</sup> geijkt is bij enkele mM; bij 8 mM wordt hij ver doorgetrokken.' });
     }
     (data.notes || []).forEach(function (t) {
       notes.push({ kind: 'warn', text: '<strong>Let op:</strong> ' + t + '. De standaardcriteria leverden niets op; beoordeel deze sets extra kritisch.' });
@@ -1756,7 +1789,7 @@ footer.foot li { margin-bottom: 3px; }
   var KEUZE_FIELDS = ['from', 'to', 'reactemp', 'enzyme', 'pam', 'pamside',
     'crgc', 'spmin', 'spmax', 'scaffold', 'top', 'relax'];
   var CRITERIA_FIELDS = ['tmouter', 'tmmid', 'tminner', 'tmloop', 'gc',
-    'lenouter', 'lenmid', 'leninner', 'lenloop', 'dgend', 'f2f1', 'gapf3',
+    'lenouter', 'lenmid', 'leninner', 'lenloop', 'dgend', 'dgend5', 'f2f1', 'gapf3',
     'amp', 'core', 'maxf3b3', 'na', 'mg', 'dntp', 'dnac'];
   var FIELDS = KEUZE_FIELDS.concat(CRITERIA_FIELDS);
 
@@ -1764,7 +1797,7 @@ footer.foot li { margin-bottom: 3px; }
     var d = E.lampDefaults();
     return CRITERIA_FIELDS.join(',') + '|' + JSON.stringify([
       d.tm_outer, d.tm_mid, d.tm_inner, d.tm_loop, d.gc, d.len_f3, d.len_f2,
-      d.len_f1, d.len_loop, d.dg_end_max, d.f2_to_f1, d.gap_f3_f2,
+      d.len_f1, d.len_loop, d.dg_end_max, d.dg_end5_max, d.f2_to_f1, d.gap_f3_f2,
       d.amplicon, d.core, d.max_f3_b3, d.na_mM, d.mg_mM, d.dntp_mM, d.dnac_nM
     ]);
   }
@@ -1810,7 +1843,7 @@ footer.foot li { margin-bottom: 3px; }
     fillDefaults();
     put('relax', '1'); put('from', ''); put('to', ''); put('reactemp', 65);
     document.querySelector('input[name="place"][value="core"]').checked = true;
-    applyTemp();
+    applyConditions();
     updateEnzNote();
   }
 
@@ -1859,6 +1892,7 @@ footer.foot li { margin-bottom: 3px; }
     paar('amp', d.amplicon);
     paar('core', d.core);
     $('dgend').value = d.dg_end_max;
+    $('dgend5').value = d.dg_end5_max;
     $('maxf3b3').value = d.max_f3_b3;
     $('na').value = d.na_mM;
     $('mg').value = d.mg_mM;
@@ -1912,7 +1946,11 @@ footer.foot li { margin-bottom: 3px; }
     });
   });
 
-  $('reactemp').addEventListener('change', applyTemp);
+  $('reactemp').addEventListener('change', applyConditions);
+  /* Zout en oligoconcentratie verzetten de Tm-schaal, dus de vensters mee. */
+  ['na', 'mg', 'dntp', 'dnac'].forEach(function (f) {
+    $(f).addEventListener('change', applyConditions);
+  });
   ['tmouter', 'tmmid', 'tminner', 'tmloop'].forEach(function (id) {
     $(id).addEventListener('input', updateTmHint);
   });
@@ -1960,7 +1998,7 @@ footer.foot li { margin-bottom: 3px; }
   $('ver').textContent = 'engine ' + E.version;
   fillEnzymes();
   fillDefaults();
-  applyTemp();
+  applyConditions();
   loadForm();
   if (!$('enzyme').value) {            // opgeslagen keuze bestaat niet meer
     $('enzyme').value = DEFAULT_ENZYME;

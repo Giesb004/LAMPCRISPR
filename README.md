@@ -43,6 +43,12 @@ Standaardwaarden, grotendeels de Primer Explorer / Eiken-conventies:
   horen bij een LAMP van 65 °C, zie Reactietemperatuur hieronder
 - GC 30–70 %, geen homopolymeer langer dan 4 nt
 - 3'-eind dG37 (laatste 5 nt) ≤ −3,5 kcal/mol
+- 5'-eind dG37 van **F1c/B1c** ≤ −4,0 kcal/mol — dat eind vormt in FIP/BIP de
+  lus, dus daar telt stabiliteit; bij de andere primers is het 3'-eind het eind
+  dat verlengd wordt. Primer Explorer en de NEB-tool hanteren hier dezelfde
+  −4,0. Op 82 gepubliceerde F1c/B1c-primers haalt 100 % die drempel en blijven
+  alle 41 sets overeind; dezelfde eis op *alle* primers zou 8 van de 41 sets
+  wegstrepen, dus die wordt niet gesteld.
 - F2 5' → F1c 5' (= `F1.end − F2.start`): 55–90 nt (gepubliceerd p5–p95:
   59–85, niet de vaak geciteerde 40–60)
 - gat F3 → F2: 0–60 nt
@@ -54,6 +60,17 @@ entropie-gebaseerde zoutcorrectie; getest tegen Biopython `Tm_NN`
 (`DNA_NN3`, `saltcorr=5`) en gelijk tot < 0,01 °C bij identieke condities.
 Standaard: 250 nM oligo, 50 mM Na⁺. Met `--mg` reken je Mg²⁺ mee via
 `[Na⁺]eq = [Na⁺] + 120·√([Mg²⁺] − [dNTP])`.
+
+**De Tm-vensters schuiven mee met de condities.** Ze zijn geijkt bij 250 nM,
+50 mM Na⁺, geen Mg²⁺. Verander je Na⁺, Mg²⁺, dNTP of de oligoconcentratie, dan
+verschuift de hele Tm-schaal — met 8 mM Mg²⁺ ruim 10 °C — en schuiven de
+vensters even hard mee, gemeten aan een representatieve 22-mer van 50 % GC
+(`REF_OLIGO` in `design.py`). Zo komen er bij elke conditie dezelfde primers
+uit en staan er wél Tm-waarden die bij de reactie horen. Zonder die koppeling
+koos de zoeker bij 8 mM Mg²⁺ stilletjes 10 °C zwakkere primers: de beste set
+zakte van Tm 55–59 naar 45–52 op de ijkschaal, zonder enige foutmelding.
+Die vuistregel voor Mg²⁺ is overigens geijkt bij enkele mM; bij 8 mM wordt hij
+ver doorgetrokken, dus lees die +10 °C als een ruwe bovengrens.
 
 Lukt het met de standaardeisen niet (AT- of GC-rijk target), dan worden de
 eisen in stappen verruimd en wordt op stderr gemeld wát er is losgelaten.
@@ -89,9 +106,9 @@ Het programma waarschuwt als het gekozen enzym de ingestelde temperatuur niet
 aankan, of helemaal niet thermostabiel is (Cas12a, Cas9 — dan hoort er een
 twee-staps protocol bij: eerst LAMP, daarna de Cas-reactie).
 
-Let op bij de condities: de gangbare Tm-vensters zijn zonder Mg²⁺ gedefinieerd.
-Zet je `--mg 8`, dan stijgt elke Tm met ongeveer 8 à 10 °C en moet je de
-vensters navenant verhogen, anders keurt het programma alles af.
+De condities mag je vrij zetten: de Tm-vensters schuiven mee (zie hierboven).
+Met `--mg 8` lees je Tm's die bij de reactie zelf horen (F3 rond 65 °C in
+plaats van 55 °C) zonder dat er andere primers uit komen.
 
 ## Waar komt het crRNA? Drie keuzes met elk een prijs
 
