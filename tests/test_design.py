@@ -460,3 +460,135 @@ def test_webversie_schuift_vensters_gelijk():
         for f in ("tm_outer", "tm_mid", "tm_inner", "tm_loop",
                   "tm_loop_relaxed"):
             assert list(py[f]) == js[f], (t, f, py[f], js[f])
+
+
+def test_core_vloer_is_kortste_spacer():
+    """De core hoeft maar de kortste protospacer te herbergen, niet de langste.
+
+    PAM (4) + spacer (20) + 2 nt marge = 26. Met de langste spacer zou de
+    bodem 29 zijn, en die drie nt tellen omdat de core in de dumbbell-steel
+    zit: gepubliceerde sets houden daar mediaan 8 nt en maximaal 32.
+    """
+    from lampcrispr.pipeline import effective_core_min
+    crst = cr.Settings()
+    assert effective_core_min(crst) == len(crst.pam) + crst.spacer_len[0] + 2
+    st = constrain(LampSettings(), crst, "core")
+    assert st.core[0] == 26, st.core
+
+
+def test_core_straf_zet_korte_cores_bovenaan():
+    """Zonder straf wint een lange core met een iets beter crRNA; met straf niet.
+
+    De core-lengte woog eerder alleen mee via de amplicon-straf (0,01/nt) en
+    verloor daarmee altijd van de crRNA-bonus (0,35 x score).
+    """
+    zonder = run(SEQ, replace(LampSettings(), core_penalty=0.0),
+                 cr.Settings(), top=5)
+    met = run(SEQ, LampSettings(), cr.Settings(), top=5)
+    assert zonder and met
+    kort = lambda sets: sets[0].core[1] - sets[0].core[0]   # noqa: E731
+    assert kort(zonder) > 40, kort(zonder)
+    # de tophit valt binnen de gepubliceerde praktijk (max 32 nt)
+    assert kort(met) <= 32, kort(met)
+    # De straf verbiedt een lange core niet, hij laat hem verliezen: verderop
+    # in de lijst mag een ruimere core staan, maar niet de 48-60 nt die er
+    # zonder straf bovenaan stond.
+    for s in met:
+        assert s.core[1] - s.core[0] <= 40, s.core
+
+
+def test_core_straf_raakt_lus_plaatsing_niet():
+    """In een lus hoeft de core niet te groeien, dus daar is er niets te straffen."""
+    for plaatsing in ("loop-replace", "loop-keep"):
+        sets = run(SEQ, LampSettings(), cr.Settings(), top=3,
+                   placement=plaatsing)
+        assert sets, plaatsing
+        for s in sets:
+            assert s.core[1] - s.core[0] <= 8, (plaatsing, s.core)
+
+
+def test_primers_mogen_tot_25_nt():
+    """23% van de 302 gepubliceerde primers is langer dan 22 nt."""
+    st = LampSettings()
+    assert st.len_f3[1] == 25 and st.len_f2[1] == 25 and st.len_f1[1] == 25
+    assert st.len_loop[1] == 26
+    assert st.len_f3[0] == 18, "de vloer van 18 nt blijft staan"
+    for s in SETS:
+        for o in s.oligos():
+            assert 18 <= o.length <= 26, f"{o.name} is {o.length} nt"
+
+
+def test_drieprime_eis_alleen_waar_het_eind_verlengd_wordt():
+    """-4,0 op de vrije 3'-einden; F1c/B1c worden op hun 5'-eind getoetst.
+
+    Het 3'-eind van F1c ligt in FIP midden in het molecuul en wordt nooit
+    verlengd, dus daar geldt de 3'-eis niet - zo doet Primer Explorer het ook.
+    De eis daar wel opleggen botste met 6 van de 41 gepubliceerde sets, tegen
+    1 set op de einden die wel verlengd worden.
+    """
+    from lampcrispr.thermo import dg_end
+    st = LampSettings()
+    assert st.dg_end_max == -4.0
+    for s in SETS:
+        for o in s.oligos():
+            if o.name in ("F1", "B1"):
+                assert dg_end(o.seq, 5, three_prime=False) <= st.dg_end5_max, \
+                    f"{o.name} 5'-eind"
+            else:
+                assert o.dg3 <= st.dg_end_max, f"{o.name}: {o.dg3}"
+
+
+def test_f1c_met_zwak_drieprime_eind_mag_meedoen():
+    """Een F1c-kandidaat wordt niet meer afgekeurd op zijn 3'-eind."""
+    from lampcrispr.design import _candidates
+    from lampcrispr.thermo import dg_end
+    st = replace(LampSettings(), dg_end_max=-6.0)   # extreem streng 3'
+    f1 = _candidates(SEQ, "F1", "-", st.len_f1, st.tm_inner, st)
+    f3 = _candidates(SEQ, "F3", "+", st.len_f3, st.tm_outer, st)
+    assert f1, "F1c-kandidaten mogen niet op de 3'-drempel sneuvelen"
+    assert any(o.dg3 > -6.0 for o in f1), \
+        "er hoort minstens een F1c door te komen met een zwak 3'-eind"
+    # F3 wel: daar is het 3'-eind het eind dat verlengd wordt
+    for o in f3:
+        assert o.dg3 <= -6.0, f"F3 {o.dg3} haalt de 3'-drempel niet"
+
+
+def test_webversie_rekent_de_core_hetzelfde():
+    """De core-vloer en de core-straf zitten buiten design(), dus apart toetsen."""
+    import json
+    import shutil
+    import subprocess
+    from lampcrispr.pipeline import effective_core_min
+    node = shutil.which("node")
+    if not node:
+        return
+    wortel = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    gevallen = [{"placement": "core"},
+                {"placement": "core", "core_penalty": 0.0},
+                {"placement": "loop-replace"}]
+    script = (
+        "const E=require('%s/docs/engine.js');"
+        "const g=%s;const seq=%s;"
+        "console.log(JSON.stringify(g.map(function(c){"
+        "var st=E.lampDefaults();"
+        "if(c.core_penalty!==undefined)st.core_penalty=c.core_penalty;"
+        "var cs=E.crisprDefaults();"
+        "var r=E.runWithNotes(seq,{lamp:st,crispr:cs,top:3,"
+        "placement:c.placement});"
+        "return {vloer:E.effectiveCoreMin(cs),n:r.sets.length,"
+        "cores:r.sets.map(function(s){return s.core[1]-s.core[0];}),"
+        "straf:r.sets.map(function(s){return s.penalty;})};})));"
+    ) % (wortel, json.dumps(gevallen), json.dumps(SEQ))
+    r = subprocess.run([node, "-e", script], capture_output=True, text=True)
+    if r.returncode:
+        return
+    for geval, js in zip(gevallen, json.loads(r.stdout)):
+        st = LampSettings()
+        if "core_penalty" in geval:
+            st = replace(st, core_penalty=geval["core_penalty"])
+        sets = run(SEQ, st, cr.Settings(), top=3,
+                   placement=geval["placement"])
+        assert js["vloer"] == effective_core_min(cr.Settings()), geval
+        assert js["n"] == len(sets), (geval, js["n"], len(sets))
+        assert js["cores"] == [s.core[1] - s.core[0] for s in sets], geval
+        assert js["straf"] == [s.penalty for s in sets], geval

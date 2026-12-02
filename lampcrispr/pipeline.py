@@ -10,25 +10,36 @@ from .thermo import dimer_dg, hairpin_dg
 
 
 def effective_core_min(cr_st: cr.Settings) -> int:
-    return len(cr_st.pam) + cr_st.spacer_len[1] + 2
+    """Kleinste core waarin PAM + protospacer nog past.
+
+    Met de kortste spacer, niet de langste: een spacer van 20 nt past in 26,
+    en die drie nt tellen mee omdat de core in de dumbbell-steel terechtkomt.
+    Gepubliceerde sets houden daar mediaan 8 nt en maximaal 32, dus ook 26 is
+    al de bovenkant van de praktijk.
+    """
+    return len(cr_st.pam) + cr_st.spacer_len[0] + 2
 
 
 def _widen(w: tuple[float, float], d: float) -> tuple[float, float]:
     return (w[0] - d, w[1] + d)
 
 
+# De standaardinstellingen laten primers tot 25 nt toe (loops tot 26), dus de
+# verruiming begint daarboven. De lengtevloer van 18 nt zakt pas in de laatste
+# stappen, want daaronder wordt een primer op een humane achtergrond slecht
+# specifiek; liever dan helemaal geen set.
 RELAX_STAGES = [
     ("strikt", {}),
-    ("GC-venster 30-70%, primers tot 25 nt",
-     dict(gc=(30.0, 70.0), len_f3=(17, 25), len_f2=(18, 25),
-          len_f1=(18, 25), len_loop=(16, 26))),
-    ("Tm-vensters +/-2 C, GC 25-75%, primers tot 28 nt, ruimer amplicon",
-     dict(gc=(25.0, 75.0), len_f3=(17, 28), len_f2=(18, 28),
-          len_f1=(18, 28), len_loop=(16, 28), f2_to_f1=(38, 72),
+    ("primers tot 28 nt",
+     dict(len_f3=(18, 28), len_f2=(18, 28), len_f1=(18, 28),
+          len_loop=(17, 28))),
+    ("Tm-vensters +/-2 C, GC 25-75%, primers tot 30 nt, ruimer amplicon",
+     dict(gc=(25.0, 75.0), len_f3=(17, 30), len_f2=(17, 30),
+          len_f1=(17, 30), len_loop=(16, 30), f2_to_f1=(38, 72),
           amplicon=(110, 220), tm_outer=None, tm_mid=None, tm_inner=None)),
     ("loop-primers niet vereist, soepeler 3'-eind",
-     dict(gc=(25.0, 75.0), len_f3=(17, 28), len_f2=(18, 28),
-          len_f1=(18, 28), len_loop=(16, 28), f2_to_f1=(38, 72),
+     dict(gc=(25.0, 75.0), len_f3=(17, 30), len_f2=(17, 30),
+          len_f1=(17, 30), len_loop=(16, 30), f2_to_f1=(38, 72),
           amplicon=(110, 220), tm_outer=None, tm_mid=None, tm_inner=None,
           want_loops=0, dg_end_max=-2.5, max_homopolymer=5)),
 ]
@@ -98,7 +109,7 @@ def constrain(lamp_st: LampSettings, cr_st: cr.Settings,
     de gepubliceerde waarden (55-90 nt) blijft er vanzelf 20-45 nt loop-ruimte
     over. Oprekken zou een venster dat iemand zelf krapper zet stil overrulen.
     """
-    need = len(cr_st.pam) + cr_st.spacer_len[1] + 2
+    need = effective_core_min(cr_st)
     if placement == "core":
         # De core moet PAM+spacer kunnen herbergen, anders ontwerpt het
         # algoritme prachtige sets waar het crRNA simpelweg niet in past.
@@ -110,7 +121,11 @@ def constrain(lamp_st: LampSettings, cr_st: cr.Settings,
     # Loop-plaatsing: een van beide loop-regio's moet groot genoeg zijn.
     # Bij loop-keep moeten de loop-primer en het crRNA er naast elkaar in,
     # dus is de langste loop-primer de maat, niet de kortste.
-    room = need if placement == "loop-replace" else lamp_st.len_loop[1] + need + 2
+    # In een lus is er geen steel-nadeel, dus daar blijft de langste spacer
+    # de maat: de ruimte moet het grootst mogelijke crRNA kunnen herbergen.
+    need_lus = len(cr_st.pam) + cr_st.spacer_len[1] + 2
+    room = (need_lus if placement == "loop-replace"
+            else lamp_st.len_loop[1] + need_lus + 2)
     lamp_st = replace(lamp_st, loop_room_any=max(lamp_st.loop_room_any, room))
     # De F2-F1c afstand omvat beide primers plus die loop-ruimte, dus het
     # Primer Explorer-venster moet mee omhoog; reken met de langste primers,
@@ -173,6 +188,12 @@ def _run_once(seq: str, lamp_st: LampSettings, cr_st: cr.Settings, top: int,
         # Korter amplificeert sneller, dus binnen het toegestane venster
         # krijgt een kleiner F2-B2 de voorkeur.
         pen += (s.b2.end - s.f2.start - lamp_st.amplicon[0]) * 0.01
+        # En de core weegt zwaarder dan de rest van het amplicon, omdat die
+        # in de dumbbell-steel zit. Gemeten vanaf de kleinste core die het
+        # crRNA nog kan herbergen; in een lus-plaatsing vanaf nul, want daar
+        # hoeft de core niet te groeien.
+        core_vloer = effective_core_min(cr_st) if placement == "core" else 0
+        pen += max(0, (s.core[1] - s.core[0]) - core_vloer) * lamp_st.core_penalty
         if sites:
             pen -= sites[0].score * 0.35
             # meer bruikbare plekken is een robuuster ontwerp

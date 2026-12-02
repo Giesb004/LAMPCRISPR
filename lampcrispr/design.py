@@ -95,10 +95,13 @@ class Settings:
     # 18-mer 0,09 keer. Korter dan 18 nt wordt daarmee een specificiteitsrisico
     # bij een humane achtergrond, en de 41 gepubliceerde sets hebben er een
     # mediaan van 20.
-    len_f3: tuple[int, int] = (18, 22)
-    len_f2: tuple[int, int] = (18, 22)
-    len_f1: tuple[int, int] = (18, 22)
-    len_loop: tuple[int, int] = (18, 24)
+    # Bovengrens 25 nt: 68 van de 302 gepubliceerde primers (23%) is langer
+    # dan 22 nt, bij F1c 14/41 en bij LB 12/29. Langer maken is de gangbare
+    # manoeuvre op een AT-rijk target, waar 22 nt het Tm-venster niet haalt.
+    len_f3: tuple[int, int] = (18, 25)
+    len_f2: tuple[int, int] = (18, 25)
+    len_f1: tuple[int, int] = (18, 25)
+    len_loop: tuple[int, int] = (18, 26)
 
     # Tm-vensters (°C), geijkt op 41 gepubliceerde LAMP-sets bij exact de
     # condities hieronder (50 mM Na+, geen Mg2+, 250 nM oligo). Verander je
@@ -120,7 +123,11 @@ class Settings:
 
     gc: tuple[float, float] = (30.0, 70.0)   # 302 gepubliceerde primers: p5 33, p95 65
     max_homopolymer: int = 4          # 5+ identieke basen wordt afgekeurd
-    dg_end_max: float = -3.5          # 3'-eind dG37 moet hier onder liggen
+    # 3'-eind dG37 moet hier onder liggen. -4,0 is de drempel van Primer
+    # Explorer en de NEB-tool; op de 220 gepubliceerde primers met een vrij
+    # 3'-eind faalt er precies een (1 van de 41 sets), en op een willekeurig
+    # target verdwijnt 3-6% van de kandidaten zonder dat er een set wegvalt.
+    dg_end_max: float = -4.0
     # Het 5'-eind van F1c/B1c wordt in FIP/BIP het eind dat de lus vormt, dus
     # daar telt stabiliteit; bij de andere primers is het 3'-eind het eind dat
     # verlengd wordt, en dat dekt de regel hierboven al af. Primer Explorer en
@@ -167,6 +174,14 @@ class Settings:
     hairpin_warn_dg: float = -7.0
     dimer_penalty_from: float = -7.5   # mediaan van de gepubliceerde praktijk
     hairpin_penalty_from: float = -5.2
+    # Straf per nt dat de core langer is dan strikt nodig. De regio tussen
+    # F1c en B1c komt in de dumbbell-steel terecht, en een langere steel
+    # vertraagt de amplificatie; gepubliceerde sets houden daar mediaan 8 nt
+    # en maximaal 32. Zonder deze straf woog core-lengte alleen indirect mee
+    # via de amplicon-straf (0,01/nt) en verloor ze altijd van de crRNA-bonus
+    # (0,35 x score): de tophit had dan een core van 61 nt terwijl een set
+    # met 29 nt en een vergelijkbaar crRNA onderaan stond.
+    core_penalty: float = 0.15
     loop_penalty: float = 6.0         # straf per ontbrekende loop-primer
     want_loops: int = 2               # 2 = LF en LB gewenst, 1 = minstens een, 0 = optioneel
 
@@ -224,10 +239,17 @@ def _candidates(seq: str, name: str, strand: str, lengths: tuple[int, int],
             if not (tm_lo <= t <= tm_hi):
                 continue
             dg3 = dg_end(primer, 5, three_prime=True)
-            if dg3 > st.dg_end_max:
-                continue
-            if name in ("F1", "B1") and \
-                    dg_end(primer, 5, three_prime=False) > st.dg_end5_max:
+            # De 3'-eis geldt alleen waar het 3'-eind ook echt verlengd wordt:
+            # F3/B3, F2/B2 en LF/LB. Bij F1c/B1c ligt dat eind in FIP/BIP
+            # midden in het molecuul en gebeurt er nooit iets mee; daar telt
+            # juist het 5'-eind, dat de lus vormt. Zo doet Primer Explorer het
+            # ook. De eis wel op F1c leggen was de grootste bron van botsingen
+            # met de gepubliceerde praktijk: 6 van de 41 sets tegen 1 set op de
+            # 3'-einden die wel verlengd worden.
+            if name in ("F1", "B1"):
+                if dg_end(primer, 5, three_prime=False) > st.dg_end5_max:
+                    continue
+            elif dg3 > st.dg_end_max:
                 continue
             pen = abs(t - tm_opt) * 1.0 + abs(gc - 50.0) * 0.05
             sc = max_self_complement(primer, 5)

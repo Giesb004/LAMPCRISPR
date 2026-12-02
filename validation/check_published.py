@@ -70,12 +70,19 @@ def toets_oligos(oligos: dict, st: LampSettings, cond: dict) -> list[tuple]:
         venster = getattr(st, veld)
         t = tm(s, cond["dnac"], cond["na"], cond["mg"], cond["dntp"])
         gc = gc_percent(s)
-        dg = dg_end(s)
         hp = max_homopolymer(s)
+        # Bij F1c/B1c telt het 5'-eind (dat vormt de lus in FIP/BIP); bij de
+        # rest het 3'-eind, dat verlengd wordt. Zo toetst het programma ook.
+        if nm in ("F1c", "B1c"):
+            dg = dg_end(s, three_prime=False)
+            dg_ok = dg <= st.dg_end5_max
+        else:
+            dg = dg_end(s)
+            dg_ok = dg <= st.dg_end_max
         uit.append((nm, len(s), t, gc, dg, hp,
                     venster[0] <= t <= venster[1],
                     st.gc[0] <= gc <= st.gc[1],
-                    dg <= st.dg_end_max,
+                    dg_ok,
                     hp <= st.max_homopolymer))
     return uit
 
@@ -117,7 +124,7 @@ def main(argv=None) -> int:
             if not row[7]:
                 fouten[f"GC {nm}"] += 1
             if not row[8]:
-                fouten[f"3'dG {nm}"] += 1
+                fouten[("5'dG " if nm in ("F1c", "B1c") else "3'dG ") + nm] += 1
             if not row[9]:
                 fouten[f"homopolymeer {nm}"] += 1
         alles = all(x[3] for x in ta) and all(all(r[6:]) for r in to)

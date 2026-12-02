@@ -283,7 +283,10 @@
        * beide strengen), een 18-mer 0,09 keer. Korter is daarmee een
        * specificiteitsrisico bij een humane achtergrond; de 41 gepubliceerde
        * sets hebben een mediane lengte van 20 nt. */
-      len_f3: [18, 22], len_f2: [18, 22], len_f1: [18, 22], len_loop: [18, 24],
+      /* Bovengrens 25 nt: 68 van de 302 gepubliceerde primers (23%) is
+       * langer dan 22 nt, bij F1c 14/41 en bij LB 12/29. Langer maken is de
+       * gangbare manoeuvre op een AT-rijk target. */
+      len_f3: [18, 25], len_f2: [18, 25], len_f1: [18, 25], len_loop: [18, 26],
       /* Geijkt op 41 gepubliceerde LAMP-sets bij exact deze condities
        * (50 mM Na+, geen Mg2+, 250 nM oligo). Andere condities vragen andere
        * vensters: met 8 mM Mg2+ stijgt elke Tm ongeveer 10 graden. */
@@ -294,7 +297,12 @@
        * midden en zou de zoeker alsnog de zwakste primers voortrekken. Deze
        * verschuiving zet het optimum terug op de 65 C-waarde. */
       tm_opt_shift: 0.0,
-      gc: [30.0, 70.0], max_homopolymer: 4, dg_end_max: -3.5,
+      gc: [30.0, 70.0], max_homopolymer: 4,
+      /* -4,0 is de drempel van Primer Explorer en de NEB-tool; op de 220
+       * gepubliceerde primers met een vrij 3'-eind faalt er precies een, en op
+       * een willekeurig target verdwijnt 3-6% van de kandidaten zonder dat er
+       * een set wegvalt. */
+      dg_end_max: -4.0,
       /* Het 5'-eind van F1c/B1c wordt in FIP/BIP het eind dat de lus vormt,
        * dus daar telt stabiliteit; bij de andere primers is het 3'-eind het
        * eind dat verlengd wordt en dat dekt dg_end_max al af. Primer Explorer
@@ -315,6 +323,13 @@
        * werkt. Melden, niet afkeuren. */
       dimer_warn_dg: -12.0, hairpin_warn_dg: -7.0,
       dimer_penalty_from: -7.5, hairpin_penalty_from: -5.2,
+      /* Straf per nt dat de core langer is dan strikt nodig. De regio tussen
+       * F1c en B1c komt in de dumbbell-steel terecht, en een langere steel
+       * vertraagt de amplificatie; gepubliceerde sets houden daar mediaan 8 nt
+       * en maximaal 32. Zonder deze straf woog core-lengte alleen indirect mee
+       * via de amplicon-straf (0,01/nt) en verloor ze altijd van de
+       * crRNA-bonus: de tophit had dan een core van 48-59 nt. */
+      core_penalty: 0.15,
       loop_penalty: 6.0, want_loops: 2
     };
   }
@@ -417,9 +432,13 @@
         var t = tmOf(st, primer);
         if (!(tmLo <= t && t <= tmHi)) continue;
         var dg3 = dgEnd(primer, 5, true);
-        if (dg3 > st.dg_end_max) continue;
-        if ((name === 'F1' || name === 'B1')
-            && dgEnd(primer, 5, false) > st.dg_end5_max) continue;
+        /* De 3'-eis geldt alleen waar het 3'-eind ook echt verlengd wordt:
+         * F3/B3, F2/B2 en LF/LB. Bij F1c/B1c ligt dat eind in FIP/BIP midden
+         * in het molecuul; daar telt juist het 5'-eind, dat de lus vormt.
+         * Zo doet Primer Explorer het ook. */
+        if (name === 'F1' || name === 'B1') {
+          if (dgEnd(primer, 5, false) > st.dg_end5_max) continue;
+        } else if (dg3 > st.dg_end_max) continue;
         var pen = Math.abs(t - tmOpt) * 1.0 + Math.abs(gc - 50.0) * 0.05;
         var sc = maxSelfComplement(primer, 5);
         if (sc) pen += (sc - 4) * 0.8;
@@ -992,8 +1011,13 @@
   // pipeline
   // ======================================================================
 
+  /* Kleinste core waarin PAM + protospacer nog past: met de kortste spacer,
+   * niet de langste. Een spacer van 20 nt past in 26 nt, en die drie nt tellen
+   * mee omdat de core in de dumbbell-steel terechtkomt. Gepubliceerde sets
+   * houden daar mediaan 8 nt en maximaal 32, dus ook 26 is al de bovenkant
+   * van de praktijk. */
   function effectiveCoreMin(crSt) {
-    return crSt.pam.length + crSt.spacer_len[1] + 2;
+    return crSt.pam.length + crSt.spacer_len[0] + 2;
   }
 
   var PLACEMENTS = {
@@ -1007,7 +1031,7 @@
    * de gepubliceerde waarden (55-90 nt) blijft er vanzelf 20-45 nt loop-ruimte
    * over. Oprekken zou een venster dat iemand zelf krapper zet stil overrulen. */
   function constrain(lampSt, crSt, placement) {
-    var need = crSt.pam.length + crSt.spacer_len[1] + 2;
+    var need = effectiveCoreMin(crSt);
     if (placement === 'core') {
       if (lampSt.core[0] < need) {
         lampSt = Object.assign({}, lampSt, {
@@ -1018,8 +1042,11 @@
     }
     // Bij loop-keep moeten de loop-primer en het crRNA er naast elkaar in,
     // dus is de langste loop-primer de maat, niet de kortste.
+    // In een lus is er geen steel-nadeel, dus daar blijft de langste spacer
+    // de maat: de ruimte moet het grootst mogelijke crRNA kunnen herbergen.
+    var needLus = crSt.pam.length + crSt.spacer_len[1] + 2;
     var room = placement === 'loop-replace'
-      ? need : lampSt.len_loop[1] + need + 2;
+      ? needLus : lampSt.len_loop[1] + needLus + 2;
     lampSt = Object.assign({}, lampSt, {
       loop_room_any: Math.max(lampSt.loop_room_any || 0, room)
     });
@@ -1036,18 +1063,22 @@
 
   function widen(w, d) { return [w[0] - d, w[1] + d]; }
 
+  /* De standaardinstellingen laten primers tot 25 nt toe (loops tot 26), dus
+   * de verruiming begint daarboven. De lengtevloer van 18 nt zakt pas in de
+   * laatste stappen, want daaronder wordt een primer op een humane
+   * achtergrond slecht specifiek; liever dan helemaal geen set. */
   var RELAX_STAGES = [
     ['strikt', null],
-    ['GC-venster 30-70%, primers tot 25 nt',
-     { gc: [30.0, 70.0], len_f3: [17, 25], len_f2: [18, 25],
-       len_f1: [18, 25], len_loop: [16, 26] }],
-    ["Tm-vensters +/-2 C, GC 25-75%, primers tot 28 nt, ruimer amplicon",
-     { gc: [25.0, 75.0], len_f3: [17, 28], len_f2: [18, 28],
-       len_f1: [18, 28], len_loop: [16, 28], f2_to_f1: [38, 72],
+    ['primers tot 28 nt',
+     { len_f3: [18, 28], len_f2: [18, 28], len_f1: [18, 28],
+       len_loop: [17, 28] }],
+    ["Tm-vensters +/-2 C, GC 25-75%, primers tot 30 nt, ruimer amplicon",
+     { gc: [25.0, 75.0], len_f3: [17, 30], len_f2: [17, 30],
+       len_f1: [17, 30], len_loop: [16, 30], f2_to_f1: [38, 72],
        amplicon: [110, 220], tm_outer: null, tm_mid: null, tm_inner: null }],
     ["loop-primers niet vereist, soepeler 3'-eind",
-     { gc: [25.0, 75.0], len_f3: [17, 28], len_f2: [18, 28],
-       len_f1: [18, 28], len_loop: [16, 28], f2_to_f1: [38, 72],
+     { gc: [25.0, 75.0], len_f3: [17, 30], len_f2: [17, 30],
+       len_f1: [17, 30], len_loop: [16, 30], f2_to_f1: [38, 72],
        amplicon: [110, 220], tm_outer: null, tm_mid: null, tm_inner: null,
        want_loops: 0, dg_end_max: -2.5, max_homopolymer: 5 }]
   ];
@@ -1131,6 +1162,13 @@
        * een kleiner F2-B2 de voorkeur. Dit is wat het vrijgeven van de
        * core-eis daadwerkelijk oplevert: ruimte om korter te worden. */
       pen += (s.b2.end - s.f2.start - lampSt.amplicon[0]) * 0.01;
+      /* En de core weegt zwaarder dan de rest van het amplicon, omdat die in
+       * de dumbbell-steel zit. Gemeten vanaf de kleinste core die het crRNA
+       * nog kan herbergen; in een lus-plaatsing vanaf nul, want daar hoeft de
+       * core niet te groeien. */
+      var coreVloer = placement === 'core' ? effectiveCoreMin(crSt) : 0;
+      pen += Math.max(0, (s.core[1] - s.core[0]) - coreVloer) *
+             (lampSt.core_penalty || 0);
       if (sites.length) {
         pen -= sites[0].score * 0.35;
         // meer bruikbare plekken is een robuuster ontwerp

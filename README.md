@@ -41,25 +41,35 @@ Standaardwaarden, grotendeels de Primer Explorer / Eiken-conventies:
 - Tm F1c/B1c 54–64 °C, F2/B2 en F3/B3 50–60 °C, LF/LB 53–62 °C — geijkt op
   41 gepubliceerde sets bij 50 mM Na⁺ zonder Mg²⁺ (zie `validation/`); ze
   horen bij een LAMP van 65 °C, zie Reactietemperatuur hieronder
-- lengte 18–22 nt (loop-primers 18–24). De ondergrens van 18 is er voor de
+- lengte 18–25 nt (loop-primers 18–26). De bovengrens volgt de praktijk:
+  23 % van de 302 gepubliceerde primers is langer dan 22 nt (F1c 14/41,
+  LB 12/29), want op een AT-rijk target haal je het Tm-venster met 22 nt niet.
+  De ondergrens van 18 is er voor de
   specificiteit: een 16-mer komt in een humaan genoom naar verwachting ~1,4
   keer voor (4¹⁶ = 4,3·10⁹ tegen 6,2·10⁹ posities op beide strengen), een
   18-mer 0,09 keer. In een bacterieel genoom maakt dat niet uit, in een monster
   met humane achtergrond wel. 6 % van de 302 gepubliceerde primers is korter
   dan 18 nt, dus we zijn hier iets strenger dan de praktijk.
 - GC 30–70 %, geen homopolymeer langer dan 4 nt
-- 3'-eind dG37 (laatste 5 nt) ≤ −3,5 kcal/mol
+- 3'-eind dG37 (laatste 5 nt) ≤ −4,0 kcal/mol, dezelfde drempel als Primer
+  Explorer en de NEB-tool, **maar alleen op de primers waarvan het 3'-eind ook
+  echt verlengd wordt**: F3/B3, F2/B2 en LF/LB. Bij F1c/B1c ligt dat eind in
+  FIP/BIP midden in het molecuul en gebeurt er nooit iets mee. De eis daar wél
+  opleggen was de grootste bron van botsingen met de gepubliceerde praktijk:
+  6 van de 41 sets, tegen 1 set op de einden die wel verlengd worden.
 - 5'-eind dG37 van **F1c/B1c** ≤ −4,0 kcal/mol — dat eind vormt in FIP/BIP de
-  lus, dus daar telt stabiliteit; bij de andere primers is het 3'-eind het eind
-  dat verlengd wordt. Primer Explorer en de NEB-tool hanteren hier dezelfde
-  −4,0. Op 82 gepubliceerde F1c/B1c-primers haalt 100 % die drempel en blijven
-  alle 41 sets overeind; dezelfde eis op *alle* primers zou 8 van de 41 sets
-  wegstrepen, dus die wordt niet gesteld.
-- F2 5' → F1c 5' (= `F1.end − F2.start`): 55–90 nt (gepubliceerd p5–p95:
-  59–85, niet de vaak geciteerde 40–60)
+  lus, dus daar telt stabiliteit. Op 82 gepubliceerde F1c/B1c-primers haalt
+  100 % die drempel en blijven alle 41 sets overeind.
+- F2 → F1c: 55–90 nt op onze meetlat (`F1.end − F2.start`). **Let op de
+  eenheid**: de vaak geciteerde norm van 40–60 nt is gemeten van 5'-eind tot
+  5'-eind, en daar houden de gepubliceerde sets zich netjes aan (p5 40,
+  mediaan 45, p95 60). Wij rekenen tot het verre eind van F1c, dus daar komt de
+  lengte van F1c bij — hetzelfde criterium, andere meetlat. Op onze meetlat is
+  gepubliceerd p5–p95 59–85. De uitvoer laat per set beide getallen zien.
 - gat F3 → F2: 0–60 nt
 - F2 → B2 (amplicon): 120–200 nt; F3 → B3 ≤ 300 nt
-- core (F1c–B1c): minimaal PAM + langste protospacer + 2 nt
+- core (F1c–B1c): minimaal PAM + **kortste** protospacer + 2 nt, en elk nt
+  daarboven kost 0,15 strafpunt — zie Plaatsing hieronder
 
 Tm is nearest-neighbour met de SantaLucia (1998) unified parameters en de
 entropie-gebaseerde zoutcorrectie; getest tegen Biopython `Tm_NN`
@@ -90,6 +100,16 @@ en ontbrak LF of LB vrijwel altijd. Met het op gepubliceerde sets geijkte
 venster van 55–90 nt blijft er vanzelf 20–45 nt loop-ruimte over, precies wat
 de gepubliceerde sets laten zien (p5–p95: 20–39 nt aan de F-kant, 21–44 aan de
 B-kant), en komen LF en LB er in de regel allebei in.
+
+## Tm-spreiding binnen een set
+
+De richtlijn is dat de primers in één set onderling binnen ongeveer 5 °C
+liggen. Daar is geen eis van gemaakt, alleen een melding boven 8 °C (de p95 van
+de gepubliceerde sets). Reden: de strafterm trekt elke primer naar het midden
+van zijn venster, waardoor de spreiding in de praktijk op ~4 °C uitkomt — al
+strakker dan de gepubliceerde mediaan van 5,9 °C. De uitschieters die overblijven
+komen vrijwel altijd van een loop-primer uit het ruimere nood-venster, en die
+wil je houden: een zwakke LF is beter dan geen LF.
 
 `want_loops` blijft als voorkeur bestaan voor krappere eigen vensters: staat
 hij op 2 en lukken beide loop-primers niet, dan krijgt zo'n set een strafpunt.
@@ -149,7 +169,20 @@ core daarvoor af op minstens PAM + langste spacer + 2 nt. Zonder die eis
 ontwerpt een designer prachtige sets met een core van 19 nt, waar het crRNA
 simpelweg niet in past.
 
-Prijs: F1c en B1c worden uit elkaar geduwd, dus het amplicon wordt groter.
+De core komt in de dumbbell-steel terecht, en een langere steel vertraagt de
+amplificatie. Daarom is de bodem de **kortste** spacer die nog past (PAM 4 +
+spacer 20 + 2 = 26 nt voor Cas12a), en kost elk nt daarboven 0,15 strafpunt.
+Dat laatste is nodig omdat core-lengte anders alleen via het amplicon meewoog
+(0,01/nt) en daarmee altijd verloor van de crRNA-bonus (0,35 × score): de
+tophit had dan een core van 48–60 nt, terwijl gepubliceerde sets daar mediaan
+8 nt en maximaal 32 houden. Met de straf komt de tophit op 26–28 nt uit, en
+zie je per set een driehoekje zodra de core boven de gepubliceerde p95 van
+28 nt uitkomt.
+
+Prijs: F1c en B1c worden hoe dan ook uit elkaar geduwd, dus het amplicon wordt
+groter dan bij een LAMP zonder crRNA in de core. Een kortere core betekent ook
+minder PAM-posities om uit te kiezen: op een willekeurig target zakt het aantal
+bruikbare crRNA-plekken in de tophit daardoor van 5 naar 1–2.
 
 ### `loop-replace`
 
@@ -165,19 +198,23 @@ Het crRNA ligt in een loop-regio *naast* de loop-primer, zonder overlap. De
 loop wordt daarvoor opgerekt tot ongeveer 50 nt, zodat primer en protospacer
 er allebei in passen. **LF en LB blijven allebei staan.**
 
-Prijs: de F2–F1c afstand loopt op tot ~95 nt, ruim boven de 40–60 nt die
-Primer Explorer aanhoudt. Dat geeft een grotere dumbbell-lus en het
+Prijs: de F2–F1c afstand loopt op tot ~95 nt op onze meetlat, oftewel ruim
+70 nt van 5'-eind tot 5'-eind — boven de 40–60 nt van de literatuur. Dat geeft een grotere dumbbell-lus en het
 **grootste amplicon** van de drie. Het programma waarschuwt hiervoor.
 
 ### Hoe dat uitpakt
 
 Op het meegeleverde testfragment, met AapCas12b:
 
-| plaatsing | F2–B2 | F3–B3 | loop-primers |
-|-----------|-------|-------|--------------|
-| `core` | 144 bp | 227 bp | LF en LB bruikbaar |
-| `loop-replace` | 146–170 bp | **194–240 bp** | één vervalt |
-| `loop-keep` | 190–199 bp | 240–266 bp | allebei behouden |
+| plaatsing | F2–B2 | F3–B3 | core | loop-primers |
+|-----------|-------|-------|------|--------------|
+| `core` | 156–196 bp | 213–264 bp | 25–31 bp | LF en LB bruikbaar |
+| `loop-replace` | **155–167 bp** | **213–246 bp** | 0 bp | één vervalt |
+| `loop-keep` | 166–199 bp | 244–271 bp | 0–25 bp | allebei behouden |
+
+(Vijf getoonde sets per plaatsing. De core-kolom is er bij gekomen omdat de
+core-straf precies daar ingrijpt: zonder die straf stond `core` hier op
+48–60 bp.)
 
 Een plek in een loop-regio telt alleen als conflict wanneer hij de
 loop-primer daadwerkelijk **overlapt**. Ligt het crRNA ernaast, dan kunnen
@@ -267,9 +304,26 @@ bacteriën, virussen, parasieten en schimmels.
 Met de oorspronkelijke criteria, overgenomen uit de Primer Explorer-conventie,
 voldeed **0 van de 41 sets**: de Tm-vensters lagen 4 à 5 °C te hoog voor de
 Tm-berekening hier, en het F2→F1c venster van 40–68 nt lag naast de praktijk
-(gepubliceerd p5–p95: 59–85 nt). Na herijking voldoet **23 van de 41**. Dat is
+(gepubliceerd p5–p95: 59–85 nt). Na herijking voldoet **25 van de 41**. Dat is
 bewust geen 41 — wat nu nog afvalt zijn vooral homopolymeren van vijf of meer
 dezelfde basen, en die hoef je bij een nieuw ontwerp niet te accepteren.
+
+Dat verschil van 4 à 5 °C is inmiddels verklaard, en het was een
+eenheidskwestie, geen normkwestie. Primer Explorer berekent zijn Tm bij
+**0,1 µM oligo, 50 mM Na⁺ en 4 mM Mg²⁺**
+([V5-manual](https://primerexplorer.jp/e/v5_manual/02.html)); op onze formule
+staat die schaal 7,7 °C boven de onze (250 nM, 50 mM Na⁺, geen Mg²⁺). Reken
+onze vensters naar hun condities om, en hun doelwaarden liggen er midden in:
+
+| regio | ons venster | op PE-condities | PE's doel |
+|---|---|---|---|
+| F3/B3, F2/B2 | 50–60 | 57,7–67,7 | 59–61 |
+| F1c/B1c | 54–64 | 61,7–71,7 | 64–66 |
+| LF/LB | 53–62 | 60,7–69,7 | 64–66 |
+
+Hun vensters zijn alleen veel smaller: op hun eigen condities haalt maar
+27–41 % van de gepubliceerde primers die ±1 °C, tegen 96–100 % voor onze
+omgerekende vensters. Het zijn dus streefpunten, geen eisen.
 
 De cijfers, de pijplijn en de 41 sets staan in [`validation/`](validation/),
 zodat het narekenbaar en herhaalbaar is:
