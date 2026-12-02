@@ -116,6 +116,59 @@ hij op 2 en lukken beide loop-primers niet, dan krijgt zo'n set een strafpunt.
 Bij de standaardinstellingen verandert hij niets meer, en daarom staat hij
 niet in de webversie.
 
+## Moet F1c/B1c korter? (onbeslist)
+
+Huang et al. (*eBioMedicine* 2021, [PMC8674011](https://pmc.ncbi.nlm.nih.gov/articles/PMC8674011/))
+is het enige directe meetwerk aan dit onderdeel dat we konden vinden, en het
+wijst de andere kant op dan waar wij staan. Zij knipten F1c en B1c korter in
+zes RT-LAMP-sets op het SARS-CoV-2 N-gen en maten de time-to-threshold:
+
+| serie | F1c-lengtes (nt) → TT (min) |
+|---|---|
+| N1 | 21 → 40,0 · **18 → 30,5** · 15 → 34,3 · 12 → 36,9 |
+| N2 | 21 → 23,6 · **16 → 17,9** |
+| N3 | 21 → 28,0 · 19 → 28,3 · **17 → 20,3** · 15 → 32,6 |
+| N4 | 17 → 18,7 · **15 → 14,7** · 13 → 18,8 · 11 → 22,7 |
+| N5 | **16 → 24,0** · 14 → 24,6 · 12 → 33,1 · 10 → 38,3 |
+| N6 | **16 → 18,4** · 14 → 24,1 · 12 → 19,6 · 10 → 20,1 |
+
+Het optimum per serie is opvallend consistent: F1c 15, 16, 16, 16, 17, 18 nt.
+En de drie series die bij 21 nt begonnen (N1, N2, N3) werden alle drie sneller
+door naar 16–18 te gaan, met 9,5, 5,7 en 7,7 minuten winst. Het is dus niet
+"korter is beter" maar een optimum rond 15–18 nt dat aan beide kanten wegzakt:
+van de 16 verkortingsstappen in de tabel maakten er 5 het sneller, 4 langzamer
+en 7 niets uit (t-toets met n = 3 aangenomen; het artikel geeft geen n per
+meting en geen p-waarden).
+
+**Waarom we het toch niet overnemen.** Ons F1c/B1c-venster is 18–25 nt bij
+Tm 54–64 °C, en 80 van de 82 gepubliceerde F1c/B1c-primers halen dat (98 %).
+Een Huang-achtig venster van 15–22 nt bij Tm 45–60 °C haalt er nog 25 van de
+82 (30 %) — het zou 70 % van wat aantoonbaar werkt afkeuren. Slechts 2 van de
+82 gepubliceerde primers zijn ≤ 18 nt, en de mediaan is 21 nt. Eén studie, één
+target, geen replicatie, en een artikel dat zijn eigen Tm-ondergrens van 45 °C
+tegenspreekt (Tabel 1 bevat rijen van 35,9 tot 39,4 °C binnen het bereik dat
+het aanbeveelt). Dat is te weinig om de standaard op om te gooien.
+
+Hun Tm-schaal is wél dezelfde als de onze: zij rekenen met nearest-neighbour,
+en hun 12-mers staan in Tabel 1 op 35,9–39,4 °C, waar onze berekening bij
+40–60 % GC op 34,3–41,6 °C uitkomt. De `Tm > 45 °C` die zij noemen is geen
+venster maar een vloer, en alle 82 gepubliceerde primers halen die ruim.
+
+**Wil je het zelf proberen,** dan kan dat zonder code aan te passen — maar let
+op welke knop het doet. Het lengtevenster verruimen naar 15–22 nt verandert
+**niets**: de zoeker kiest dan nog steeds 22 nt, want de Tm-ondergrens van
+54 °C is wat korte primers blokkeert. Een F1c van 15–18 nt haalt die 54 °C
+alleen bij 60–70 % GC. Je moet dus beide zetten, in **Criteria en condities**:
+
+| veld | waarde |
+|---|---|
+| Lengtes → F1c / B1c | `15-22` |
+| Tm-vensters → F1c / B1c | `45-60` |
+
+Op de demo levert dat F1c 15 nt / Tm 52,1 en B1c 18 nt / Tm 53,0 op, tegen
+F1c 21 / Tm 59,0 en B1c 24 / Tm 59,2 bij de standaard. Of dat ook sneller
+amplificeert kan deze tool niet weten; dat moet de bank uitwijzen.
+
 ## Reactietemperatuur
 
 De Tm-vensters hierboven horen bij een LAMP van 65 °C. Dat is relevant zodra je
@@ -169,20 +222,45 @@ core daarvoor af op minstens PAM + langste spacer + 2 nt. Zonder die eis
 ontwerpt een designer prachtige sets met een core van 19 nt, waar het crRNA
 simpelweg niet in past.
 
-De core komt in de dumbbell-steel terecht, en een langere steel vertraagt de
-amplificatie. Daarom is de bodem de **kortste** spacer die nog past (PAM 4 +
-spacer 20 + 2 = 26 nt voor Cas12a), en kost elk nt daarboven 0,15 strafpunt.
-Dat laatste is nodig omdat core-lengte anders alleen via het amplicon meewoog
-(0,01/nt) en daarmee altijd verloor van de crRNA-bonus (0,35 × score): de
-tophit had dan een core van 48–60 nt, terwijl gepubliceerde sets daar mediaan
-8 nt en maximaal 32 houden. Met de straf komt de tophit op 26–28 nt uit, en
-zie je per set een driehoekje zodra de core boven de gepubliceerde p95 van
-28 nt uitkomt.
+#### Hoe kort moet die core zijn?
 
-Prijs: F1c en B1c worden hoe dan ook uit elkaar geduwd, dus het amplicon wordt
-groter dan bij een LAMP zonder crRNA in de core. Een kortere core betekent ook
-minder PAM-posities om uit te kiezen: op een willekeurig target zakt het aantal
-bruikbare crRNA-plekken in de tophit daardoor van 5 naar 1–2.
+Korter dan 32 nt, en binnen dat bereik maakt het niet aantoonbaar uit. Dat is
+zwakker onderbouwd dan je zou willen, dus hier staat wat er wel en niet is.
+
+De core is **niet de steel van de dumbbell**. In de dumbbell-streng
+(5'-B1c-B2-B1-core-F1c-F2c-F1-3') paart B1c met B1 en F1c met F1; die twee
+duplexen zijn de stelen, met B2 en F2c als lussen. De core ligt daar als
+enkelstrengs verbindingsstuk tussen de twee haarspelden. Huang et al.
+(eBioMedicine 2021) zeggen het expliciet: *"the dumbbell structure, in which
+F1/F1c (or B1/B1c) and F2 (or B2) form the stem and loop, respectively."*
+Een eerdere versie van deze tekst beweerde het tegenovergestelde; dat was
+onjuist.
+
+Er is **geen studie die de F1c–B1c afstand tegen amplificatiesnelheid meet**.
+De NEB-tool staat er 0–100 nt toe. Wat er wel is:
+
+- **Praktijk.** Over 41 gepubliceerde sets: mediaan 8 nt, p95 28, maximaal 32,
+  en 28 van de 41 zitten op ≤ 10 nt. Niemand publiceert een core van 55 nt.
+  Dat is deels cirkelredenering — PrimerExplorer zet F1c en B1c van zichzelf
+  al dicht op elkaar — maar het is het beste wat er ligt.
+- **Amplicon-lengte.** Elke nt core zit in het amplicon en wordt elke ronde
+  gekopieerd. Dat effect is echt, maar het is niets bijzonders aan de core en
+  het zit al in de amplicon-straf van 0,01/nt.
+
+Daarom straft het programma **pas boven 32 nt** (`core_soft_max`), met
+0,15/nt. Binnen 0–32 nt stuurt het niet, zodat de crRNA-keuze intact blijft.
+Ligt de kleinst mogelijke core al boven die grens — een lange spacer of PAM —
+dan wint die vloer, want daaronder bestaat geen set.
+
+Zonder enige straf komt de tophit op een core van 48–60 nt, buiten alles wat
+gepubliceerd is: core-lengte woog dan alleen via het amplicon mee (0,01/nt) en
+verloor daarmee altijd van de crRNA-bonus (0,35 × score). Een tussenversie
+strafte vanaf de **vloer** in plaats van vanaf 32 nt. Dat duwde de tophit op de
+kleinst mogelijke core en kostte op de demo drie van de vier crRNA-plekken,
+zonder dat er iets tegenover stond. Die versie is teruggedraaid.
+
+Prijs die blijft staan: F1c en B1c worden hoe dan ook uit elkaar geduwd, dus
+het amplicon wordt groter dan bij een LAMP zonder crRNA in de core.
 
 ### `loop-replace`
 

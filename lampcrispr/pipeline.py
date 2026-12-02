@@ -188,12 +188,15 @@ def _run_once(seq: str, lamp_st: LampSettings, cr_st: cr.Settings, top: int,
         # Korter amplificeert sneller, dus binnen het toegestane venster
         # krijgt een kleiner F2-B2 de voorkeur.
         pen += (s.b2.end - s.f2.start - lamp_st.amplicon[0]) * 0.01
-        # En de core weegt zwaarder dan de rest van het amplicon, omdat die
-        # in de dumbbell-steel zit. Gemeten vanaf de kleinste core die het
-        # crRNA nog kan herbergen; in een lus-plaatsing vanaf nul, want daar
-        # hoeft de core niet te groeien.
+        # De core telt hierboven al mee als deel van het amplicon. Daarbovenop
+        # straffen we pas boven de gepubliceerde bovengrens van 32 nt: binnen
+        # dat bereik is geen core-lengte aantoonbaar beter dan een andere, en
+        # door daar niet te sturen blijft de crRNA-keuze intact. Ligt de
+        # kleinst mogelijke core al boven die grens (lange spacer of PAM), dan
+        # wint de vloer, want daaronder bestaat geen set.
         core_vloer = effective_core_min(cr_st) if placement == "core" else 0
-        pen += max(0, (s.core[1] - s.core[0]) - core_vloer) * lamp_st.core_penalty
+        core_drempel = max(core_vloer, lamp_st.core_soft_max)
+        pen += max(0, (s.core[1] - s.core[0]) - core_drempel) * lamp_st.core_penalty
         if sites:
             pen -= sites[0].score * 0.35
             # meer bruikbare plekken is een robuuster ontwerp

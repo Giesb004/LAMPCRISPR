@@ -466,8 +466,8 @@ def test_core_vloer_is_kortste_spacer():
     """De core hoeft maar de kortste protospacer te herbergen, niet de langste.
 
     PAM (4) + spacer (20) + 2 nt marge = 26. Met de langste spacer zou de
-    bodem 29 zijn, en die drie nt tellen omdat de core in de dumbbell-steel
-    zit: gepubliceerde sets houden daar mediaan 8 nt en maximaal 32.
+    bodem 29 zijn, en die drie nt tellen mee in het amplicon: gepubliceerde
+    sets houden in de core mediaan 8 nt en maximaal 32.
     """
     from lampcrispr.pipeline import effective_core_min
     crst = cr.Settings()
@@ -476,8 +476,8 @@ def test_core_vloer_is_kortste_spacer():
     assert st.core[0] == 26, st.core
 
 
-def test_core_straf_zet_korte_cores_bovenaan():
-    """Zonder straf wint een lange core met een iets beter crRNA; met straf niet.
+def test_core_straf_houdt_de_tophit_binnen_de_praktijk():
+    """Zonder straf wint een core van 48-60 nt; met straf blijft hij onder 32.
 
     De core-lengte woog eerder alleen mee via de amplicon-straf (0,01/nt) en
     verloor daarmee altijd van de crRNA-bonus (0,35 x score).
@@ -497,14 +497,56 @@ def test_core_straf_zet_korte_cores_bovenaan():
         assert s.core[1] - s.core[0] <= 40, s.core
 
 
+def test_core_straf_bijt_pas_boven_de_gepubliceerde_bovengrens():
+    """Binnen 0-32 nt stuurt de straf niet, want daar is niets aantoonbaar beter.
+
+    De eerdere versie strafte vanaf de kleinst mogelijke core en duwde de
+    tophit daarmee op de vloer, wat de crRNA-keuze terugbracht van vier
+    plekken naar een. Niets in de literatuur onderbouwt die voorkeur: de
+    F1c-B1c afstand is nergens tegen snelheid gemeten en de NEB-tool staat
+    er 0-100 nt toe.
+    """
+    grens = LampSettings().core_soft_max
+    assert grens == 32
+
+    # Een drempel boven elke voorkomende core is hetzelfde als geen straf.
+    ruim = run(SEQ, replace(LampSettings(), core_soft_max=200),
+               cr.Settings(), top=5)
+    geen = run(SEQ, replace(LampSettings(), core_penalty=0.0),
+               cr.Settings(), top=5)
+    assert [s.penalty for s in ruim] == [s.penalty for s in geen]
+
+    # En vanaf de vloer straffen levert het oude, strakkere gedrag op.
+    vanaf_vloer = run(SEQ, replace(LampSettings(), core_soft_max=0),
+                      cr.Settings(), top=5)
+    assert vanaf_vloer
+    nu = run(SEQ, LampSettings(), cr.Settings(), top=5)
+    assert nu
+    vloer_core = vanaf_vloer[0].core[1] - vanaf_vloer[0].core[0]
+    nu_core = nu[0].core[1] - nu[0].core[0]
+    assert vloer_core <= nu_core <= grens, (vloer_core, nu_core)
+    # Het punt van de verruiming: er sneuvelen geen crRNA-plekken meer.
+    assert len(nu[0].crispr) >= len(vanaf_vloer[0].crispr)
+
+
 def test_core_straf_raakt_lus_plaatsing_niet():
-    """In een lus hoeft de core niet te groeien, dus daar is er niets te straffen."""
+    """In een lus hoeft de core niet te groeien, dus hij blijft vanzelf klein.
+
+    De vloer is hier nul, dus de drempel is de gepubliceerde bovengrens van
+    32 nt en de straf doet niets; wat de core klein houdt is de amplicon-straf
+    van 0,01/nt. Daarvoor stond hier <= 8 nt, toen de straf nog vanaf nul
+    rekende; die grens is losgelaten omdat de straf zelf is teruggebracht,
+    niet omdat de uitkomst tegenviel.
+    """
     for plaatsing in ("loop-replace", "loop-keep"):
         sets = run(SEQ, LampSettings(), cr.Settings(), top=3,
                    placement=plaatsing)
         assert sets, plaatsing
         for s in sets:
-            assert s.core[1] - s.core[0] <= 8, (plaatsing, s.core)
+            # binnen de gepubliceerde praktijk, en geen enkele hoeft te groeien
+            assert s.core[1] - s.core[0] <= 32, (plaatsing, s.core)
+        assert sets[0].core[1] - sets[0].core[0] <= 20, (plaatsing,
+                                                        sets[0].core)
 
 
 def test_primers_mogen_tot_25_nt():

@@ -323,12 +323,15 @@
        * werkt. Melden, niet afkeuren. */
       dimer_warn_dg: -12.0, hairpin_warn_dg: -7.0,
       dimer_penalty_from: -7.5, hairpin_penalty_from: -5.2,
-      /* Straf per nt dat de core langer is dan strikt nodig. De regio tussen
-       * F1c en B1c komt in de dumbbell-steel terecht, en een langere steel
-       * vertraagt de amplificatie; gepubliceerde sets houden daar mediaan 8 nt
-       * en maximaal 32. Zonder deze straf woog core-lengte alleen indirect mee
-       * via de amplicon-straf (0,01/nt) en verloor ze altijd van de
-       * crRNA-bonus: de tophit had dan een core van 48-59 nt. */
+      /* De core is de regio tussen F1c en B1c. In de dumbbell is dat het
+       * enkelstrengs stuk tussen de twee haarspelden; het is NIET de steel -
+       * de steel is de F1c:F1-duplex, dus de F1c-primer zelf (Huang et al.,
+       * eBioMedicine 2021). Er is geen studie die de F1c-B1c afstand tegen
+       * amplificatiesnelheid meet, en de NEB-tool staat er 0-100 nt toe. Wat
+       * er wel is, is praktijk: over 41 gepubliceerde sets mediaan 8 nt, p95
+       * 28, maximaal 32. Daarom straffen we pas boven die gepubliceerde
+       * bovengrens, niet vanaf de kleinst mogelijke core. */
+      core_soft_max: 32,
       core_penalty: 0.15,
       loop_penalty: 6.0, want_loops: 2
     };
@@ -1255,12 +1258,14 @@
        * een kleiner F2-B2 de voorkeur. Dit is wat het vrijgeven van de
        * core-eis daadwerkelijk oplevert: ruimte om korter te worden. */
       pen += (s.b2.end - s.f2.start - lampSt.amplicon[0]) * 0.01;
-      /* En de core weegt zwaarder dan de rest van het amplicon, omdat die in
-       * de dumbbell-steel zit. Gemeten vanaf de kleinste core die het crRNA
-       * nog kan herbergen; in een lus-plaatsing vanaf nul, want daar hoeft de
-       * core niet te groeien. */
+      /* De core telt hierboven al mee als deel van het amplicon. Daarbovenop
+       * straffen we pas boven de gepubliceerde bovengrens van 32 nt: binnen
+       * dat bereik is geen core-lengte aantoonbaar beter dan een andere, en
+       * door daar niet te sturen blijft de crRNA-keuze intact. Ligt de
+       * kleinst mogelijke core al boven die grens, dan wint de vloer. */
       var coreVloer = placement === 'core' ? effectiveCoreMin(crSt) : 0;
-      pen += Math.max(0, (s.core[1] - s.core[0]) - coreVloer) *
+      var coreDrempel = Math.max(coreVloer, lampSt.core_soft_max || 0);
+      pen += Math.max(0, (s.core[1] - s.core[0]) - coreDrempel) *
              (lampSt.core_penalty || 0);
       if (sites.length) {
         pen -= sites[0].score * 0.35;

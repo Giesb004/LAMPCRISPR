@@ -679,7 +679,7 @@ details.cat > ul { margin: 0 0 8px; }
           <div class="radios">
             <label><input type="radio" name="place" value="core" checked>
               <span>In de core <span class="hint">&mdash; LF en LB blijven bruikbaar</span><button type="button" class="infobtn" data-info="uitleg-core" aria-expanded="false" aria-controls="uitleg-core" title="uitleg">i</button></span></label>
-            <div class="infotext" id="uitleg-core" hidden>De core tussen F1c en B1c wordt groter gemaakt zodat PAM en spacer erin passen. Daar bindt geen enkele primer, dus LF en LB blijven allebei bruikbaar. De prijs: F1c en B1c worden uit elkaar geduwd, dus het amplicon wordt langer.</div>
+            <div class="infotext" id="uitleg-core" hidden>De core tussen F1c en B1c wordt groter gemaakt zodat PAM en spacer erin passen. Daar bindt geen enkele primer, dus LF en LB blijven allebei bruikbaar. De prijs: F1c en B1c worden uit elkaar geduwd, dus het amplicon wordt langer. Boven de 32 nt &mdash; de langste core in 41 gepubliceerde sets &mdash; wordt dat bestraft; daarbinnen stuurt het programma niet, want geen enkele studie meet de F1c&ndash;B1c afstand tegen snelheid.</div>
             <label><input type="radio" name="place" value="loop-replace">
               <span>In een loop, primer vervalt <span class="hint">&mdash; kortste amplicon</span><button type="button" class="infobtn" data-info="uitleg-replace" aria-expanded="false" aria-controls="uitleg-replace" title="uitleg">i</button></span></label>
             <div class="infotext" id="uitleg-replace" hidden>Het crRNA ligt over LF of LB heen, dus die ene loop-primer laat je weg. De core hoeft niet te groeien, wat het kortste amplicon oplevert &mdash; en korter amplificeert sneller. De prijs: je levert een loop-primer in, en het crRNA ligt naast de plek waar FIP of BIP elke ronde opnieuw aanhecht.</div>
@@ -831,7 +831,11 @@ details.cat > ul { margin: 0 0 8px; }
             <ul>
               <li>Afstands- en Tm-criteria volgen de Primer Explorer-conventies; het F2&ndash;F1c venster is geijkt op 41 gepubliceerde sets.</li>
               <li><strong>Twee meetlatten.</strong> De literatuurnorm van 40&ndash;60 nt is gemeten van 5'-eind tot 5'-eind; wij rekenen intern tot het verre eind van F1c, en dan is hetzelfde criterium 55&ndash;90 nt. Per set staan beide getallen, met een driehoekje zodra een maat buiten de gepubliceerde praktijk valt.</li>
-              <li>De core tussen F1c en B1c komt in de dumbbell-steel terecht, en een langere steel vertraagt de amplificatie. Elk nt boven de kleinste core waarin PAM en protospacer passen kost 0,15 strafpunt, zodat korte cores bovenaan komen. Gepubliceerde sets houden daar mediaan 8 nt, p95 28, maximaal 32.</li>
+              <li><strong>De core blijft onder de 32 nt.</strong> Dat is de gepubliceerde bovengrens: over 41 sets is de core tussen F1c en B1c mediaan 8 nt, p95 28, maximaal 32, en 28 van de 41 zitten op &le; 10 nt. Elk nt boven de 32 kost 0,15 strafpunt; daarbinnen stuurt het programma niet, zodat er crRNA-plekken overblijven om uit te kiezen. Elke nt core telt daar bovenop mee in het amplicon (0,01/nt), dus korter wint nog steeds, maar zacht.</li>
+            </ul>
+            <p class="doetniet">Niet</p>
+            <ul>
+              <li><strong>Geen onderbouwing dat een kortere core sneller amplificeert.</strong> Er bestaat geen studie die de F1c&ndash;B1c afstand tegen amplificatiesnelheid meet, en de NEB-tool staat er 0&ndash;100 nt toe. De grens van 32 nt komt van wat mensen publiceren, niet van een meting. Een eerdere versie van deze tekst beweerde dat de core in de dumbbell-steel zit en dat een langere steel de amplificatie vertraagt &mdash; dat klopt niet: de steel is de F1c:F1-duplex, dus de F1c-primer zelf, en de core is het enkelstrengs stuk tussen de twee haarspelden.</li>
             </ul>
           </details>
 

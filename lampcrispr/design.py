@@ -174,13 +174,19 @@ class Settings:
     hairpin_warn_dg: float = -7.0
     dimer_penalty_from: float = -7.5   # mediaan van de gepubliceerde praktijk
     hairpin_penalty_from: float = -5.2
-    # Straf per nt dat de core langer is dan strikt nodig. De regio tussen
-    # F1c en B1c komt in de dumbbell-steel terecht, en een langere steel
-    # vertraagt de amplificatie; gepubliceerde sets houden daar mediaan 8 nt
-    # en maximaal 32. Zonder deze straf woog core-lengte alleen indirect mee
-    # via de amplicon-straf (0,01/nt) en verloor ze altijd van de crRNA-bonus
-    # (0,35 x score): de tophit had dan een core van 61 nt terwijl een set
-    # met 29 nt en een vergelijkbaar crRNA onderaan stond.
+    # De core is de regio tussen F1c en B1c. In de dumbbell is dat het
+    # enkelstrengs stuk tussen de twee haarspelden; het is NIET de steel -
+    # de steel is de F1c:F1-duplex, dus de F1c-primer zelf (Huang et al.,
+    # eBioMedicine 2021). Er is geen studie die de F1c-B1c afstand tegen
+    # amplificatiesnelheid meet, en de NEB-tool staat er 0-100 nt toe. Wat
+    # er wel is, is praktijk: over 41 gepubliceerde sets mediaan 8 nt, p95
+    # 28, maximaal 32. Daarom straffen we pas boven die gepubliceerde
+    # bovengrens, niet vanaf de kleinst mogelijke core: binnen 0-32 nt is
+    # geen keuze aantoonbaar beter dan een andere, en de core telt daar al
+    # mee via de amplicon-straf (0,01/nt). Een eerdere versie strafte vanaf
+    # de vloer, wat de tophit op de kleinst mogelijke core dwong en daarmee
+    # de crRNA-keuze terugbracht van vier plekken naar een.
+    core_soft_max: int = 32
     core_penalty: float = 0.15
     loop_penalty: float = 6.0         # straf per ontbrekende loop-primer
     want_loops: int = 2               # 2 = LF en LB gewenst, 1 = minstens een, 0 = optioneel
