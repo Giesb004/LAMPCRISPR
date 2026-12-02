@@ -749,6 +749,8 @@ footer.foot li { margin-bottom: 3px; }
               <li>3'-eind &Delta;G37 &le; &minus;3,5 kcal/mol; voor F1c/B1c daarnaast 5'-eind &le; &minus;4,0, want dat eind vormt in FIP/BIP de lus. Op 82 gepubliceerde F1c/B1c-primers haalt 100% die drempel.</li>
               <li>Dimeren en haarspelden: &Delta;G37 van de best passende uitlijning met dezelfde nearest-neighbour stapelingsenergie&euml;n. Dimeren waar een 3'-eind in zit worden apart gerapporteerd, want die kunnen verlengd worden.</li>
               <li>Afstands- en Tm-criteria volgen de Primer Explorer-conventies; het F2&ndash;F1c venster is geijkt op 41 gepubliceerde sets.</li>
+              <li>Lengte 18&ndash;22 nt (loop 18&ndash;24). De ondergrens is er voor de specificiteit: een 16-mer komt in een humaan genoom naar verwachting ~1,4 keer voor, een 18-mer 0,09 keer.</li>
+              <li>Een lagere reactietemperatuur verruimt het Tm-venster alleen naar beneden en laat de voorkeur op primers van normale lengte staan; de eis is dat primers annealen bij de reactie, niet dat ze er precies op smelten. Boven 65 &deg;C schuift het hele venster wel mee.</li>
               <li>Deze pagina rekent met dezelfde code als de Python-versie; de uitkomsten zijn op zeven testscenario's identiek.</li>
             </ul>
           </div>
@@ -821,6 +823,10 @@ footer.foot li { margin-bottom: 3px; }
     /* De Tm-velden tonen de vensters al bij deze condities (applyConditions),
        dus de ijkconditie is hier gelijk aan de gekozen conditie en schuift de
        engine niet nog een keer. */
+    /* Zakt bij een lagere reactietemperatuur alleen de ondergrens van het
+       venster, dan verschuift het midden; dit zet het optimum terug op de
+       waarde die bij 65 C hoort. */
+    st.tm_opt_shift = E.windowsForTemp(reactionTemp()).tm_opt_shift;
     st.cal_na_mM = st.na_mM;
     st.cal_mg_mM = st.mg_mM;
     st.cal_dntp_mM = st.dntp_mM;
@@ -1032,6 +1038,9 @@ footer.foot li { margin-bottom: 3px; }
       } else if (temp > info.tempMax) {
         notes.push({ kind: 'warn', text: '<strong>' + info.label + '</strong> is actief tot ongeveer ' + info.tempMax + ' &deg;C, maar de LAMP staat op ' + temp + ' &deg;C. Voor een one-pot reactie moet je de temperatuur verlagen, of een twee-staps protocol gebruiken.' });
       }
+    }
+    if (temp < 60) {
+      notes.push({ kind: 'warn', text: '<strong>' + temp + ' &deg;C ligt onder het geijkte bereik.</strong> De criteria zijn geijkt op 41 gepubliceerde sets die vrijwel allemaal bij 60 tot 65 &deg;C draaien; van de sets waarvan we de temperatuur konden achterhalen zit er &eacute;&eacute;n onder de 60. Onder de 60 &deg;C wordt het venster alleen naar beneden verruimd, zodat er bij een lastig target nog iets te vinden valt, maar de keuze blijft op primers van normale lengte sturen. Beoordeel de uitkomst extra kritisch.' });
     }
     if (num('mg', 0) > 0) {
       var dmg = E.saltShift((function () {

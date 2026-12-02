@@ -355,6 +355,34 @@ def read_fasta(path: str) -> list[tuple[str, str, list[str]]]:
 REF_OLIGO = "ACGTGACCTGATCGAATCGGTT"   # 22 nt, 50% GC
 
 
+def windows_for_temp(st: "LampSettings", reaction_temp: float) -> dict:
+    """Tm-vensters bij een andere reactietemperatuur dan 65 C.
+
+    De eis is dat primers annealen bij de reactietemperatuur, niet dat ze er
+    precies op smelten: een primer met een Tm ruim boven de reactie anneal t
+    prima. Bij afkoelen zakt daarom alleen de ondergrens mee en blijft de
+    bovengrens staan, zodat primers van normale lengte toegestaan blijven. Het
+    optimum blijft op de 65 C-waarde staan (tm_opt_shift), anders zou de
+    strafterm alsnog de kortste primers voortrekken.
+
+    Dat sluit aan op wat gepubliceerde assays doen: de sets die bij 56 tot 60 C
+    draaien hebben een mediane primerlengte van 19 nt en een mediane Tm van
+    56,6 C, tegen 20 nt en 56,9 C bij 63 tot 65 C. Ze verzwakken hun primers
+    dus niet. Bij opwarmen schuift wel alles mee: boven 65 C heb je stabielere
+    primers nodig.
+    """
+    d = reaction_temp - 65.0
+    velden = ("tm_outer", "tm_mid", "tm_inner", "tm_loop", "tm_loop_relaxed")
+    if d > 0:
+        uit = {f: (getattr(st, f)[0] + d, getattr(st, f)[1] + d) for f in velden}
+        uit["tm_opt_shift"] = 0.0
+        return uit
+    uit = {f: (getattr(st, f)[0] + d, getattr(st, f)[1]) for f in velden}
+    # alleen de ondergrens zakt, dus het midden zakt met d/2: terugzetten
+    uit["tm_opt_shift"] = -d / 2.0
+    return uit
+
+
 def salt_shift(st: "LampSettings") -> float:
     """Hoeveel de Tm-schaal verschoven is t.o.v. waar de vensters bij horen."""
     return (tm(REF_OLIGO, st.dnac_nM, st.na_mM, st.mg_mM, st.dntp_mM)
@@ -386,10 +414,15 @@ def _with_salt_windows(st: "LampSettings") -> "LampSettings":
 @dataclass
 class LampSettings:
     # lengtes (min, max)
-    len_f3: tuple[int, int] = (17, 22)
+    # Ondergrens 18 nt: een 16-mer komt in een humaan genoom naar verwachting
+    # ~1,4 keer voor (4^16 = 4,3e9 tegen 6,2e9 posities op beide strengen), een
+    # 18-mer 0,09 keer. Korter dan 18 nt wordt daarmee een specificiteitsrisico
+    # bij een humane achtergrond, en de 41 gepubliceerde sets hebben er een
+    # mediaan van 20.
+    len_f3: tuple[int, int] = (18, 22)
     len_f2: tuple[int, int] = (18, 22)
     len_f1: tuple[int, int] = (18, 22)
-    len_loop: tuple[int, int] = (16, 24)
+    len_loop: tuple[int, int] = (18, 24)
 
     # Tm-vensters (°C), geijkt op 41 gepubliceerde LAMP-sets bij exact de
     # condities hieronder (50 mM Na+, geen Mg2+, 250 nM oligo). Verander je
@@ -402,6 +435,12 @@ class LampSettings:
     tm_inner: tuple[float, float] = (54.0, 64.0)   # F1c, B1c
     tm_loop: tuple[float, float] = (53.0, 62.0)    # LF, LB (ideaal)
     tm_loop_relaxed: tuple[float, float] = (47.0, 67.0)  # nood-venster
+    # De strafterm trekt naar het midden van het venster. Zakt bij een lagere
+    # reactietemperatuur alleen de ondergrens (zie windows_for_temp), dan
+    # verschuift dat midden en zou de zoeker alsnog de zwakste primers
+    # voortrekken. Deze verschuiving zet het optimum terug op de waarde die bij
+    # 65 C hoort.
+    tm_opt_shift: float = 0.0
 
     gc: tuple[float, float] = (30.0, 70.0)   # 302 gepubliceerde primers: p5 33, p95 65
     max_homopolymer: int = 4          # 5+ identieke basen wordt afgekeurd
@@ -491,7 +530,7 @@ def _candidates(seq: str, name: str, strand: str, lengths: tuple[int, int],
                 lo: int = 0, hi: int | None = None) -> list[Oligo]:
     hi = len(seq) if hi is None else hi
     tm_lo, tm_hi = tm_window
-    tm_opt = (tm_lo + tm_hi) / 2
+    tm_opt = (tm_lo + tm_hi) / 2 + st.tm_opt_shift
     gc_lo, gc_hi = st.gc
     out: list[Oligo] = []
     for length in range(lengths[0], lengths[1] + 1):
@@ -1601,13 +1640,10 @@ def main(argv: list[str] | None = None) -> int:
     # LAMP-instellingen
     lamp_st = LampSettings()
     if args.reaction_temp is not None:
-        # De Primer Explorer-vensters horen bij een reactie van 65 C; bij een
-        # andere temperatuur schuift het hele stelsel even hard mee.
-        d = args.reaction_temp - 65.0
-        for fld in ("tm_outer", "tm_mid", "tm_inner", "tm_loop",
-                    "tm_loop_relaxed"):
-            w = getattr(lamp_st, fld)
-            setattr(lamp_st, fld, (w[0] + d, w[1] + d))
+        # Zie windows_for_temp: bij afkoelen zakt alleen de ondergrens mee en
+        # blijft de voorkeur op primers van normale lengte staan.
+        for fld, val in windows_for_temp(lamp_st, args.reaction_temp).items():
+            setattr(lamp_st, fld, val)
     for opt, field in (("amplicon", "amplicon"), ("core", "core")):
         val = getattr(args, opt)
         if val:

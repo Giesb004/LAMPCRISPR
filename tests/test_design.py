@@ -379,3 +379,84 @@ def test_webversie_rekent_zout_hetzelfde():
         assert len(sets) == js_n, f"{geval}: python {len(sets)} vs js {js_n}"
         if sets:
             assert [sets[0].f2.start, sets[0].b2.end, sets[0].penalty] == js_top, geval
+
+
+def test_lagere_temperatuur_levert_geen_korte_primers():
+    """Bij 58 C hoort de tool geen 16- of 17-mers te kiezen.
+
+    De oude regel schoof beide Tm-grenzen even hard mee, waardoor 31% van de
+    primers onder de 18 nt zakte: de enige manier om een 7 C lagere Tm te halen
+    is korter of AT-rijker worden, en de strafterm stuurde op het nieuwe
+    venstermidden en trok dus actief naar de zwakste primers.
+    """
+    from lampcrispr.design import windows_for_temp
+
+    st = LampSettings()
+    for temp in (55.0, 58.0, 62.0):
+        koud = replace(st, **windows_for_temp(st, temp))
+        sets = run(SEQ, koud, cr.Settings(), top=10)
+        assert sets, f"geen sets bij {temp} C"
+        for s in sets:
+            for o in s.oligos():
+                assert o.length >= 18, (
+                    f"{temp} C gaf {o.name} van {o.length} nt")
+
+
+def test_afkoelen_verruimt_alleen_naar_beneden():
+    """De bovengrens blijft staan; het optimum blijft op de 65 C-waarde."""
+    from lampcrispr.design import windows_for_temp
+
+    st = LampSettings()
+    bij65 = windows_for_temp(st, 65.0)
+    assert bij65["tm_outer"] == st.tm_outer
+    assert bij65["tm_opt_shift"] == 0.0
+
+    koud = windows_for_temp(st, 58.0)
+    assert koud["tm_outer"] == (st.tm_outer[0] - 7.0, st.tm_outer[1]), koud
+    # het midden zakt met 3,5; de verschuiving zet het optimum terug
+    assert koud["tm_opt_shift"] == 3.5
+    midden = (koud["tm_outer"][0] + koud["tm_outer"][1]) / 2
+    assert abs(midden + koud["tm_opt_shift"]
+               - sum(st.tm_outer) / 2) < 1e-9
+
+    # boven 65 C schuift alles wel mee: daar zijn stabielere primers nodig
+    warm = windows_for_temp(st, 68.0)
+    assert warm["tm_outer"] == (st.tm_outer[0] + 3.0, st.tm_outer[1] + 3.0)
+    assert warm["tm_opt_shift"] == 0.0
+
+
+def test_lengtevloer_van_18_nt():
+    """16- en 17-mers zijn te weinig voor specificiteit bij humane achtergrond."""
+    st = LampSettings()
+    assert st.len_f3[0] >= 18 and st.len_f2[0] >= 18
+    assert st.len_f1[0] >= 18 and st.len_loop[0] >= 18
+    for s in SETS:
+        for o in s.oligos():
+            assert o.length >= 18, f"{o.name} is {o.length} nt"
+
+
+def test_webversie_schuift_vensters_gelijk():
+    """windowsForTemp moet in JS exact hetzelfde geven als in Python."""
+    import json
+    import shutil
+    import subprocess
+    from lampcrispr.design import windows_for_temp
+    node = shutil.which("node")
+    if not node:
+        return
+    wortel = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    temps = [55.0, 58.0, 60.0, 62.0, 65.0, 68.0, 70.0]
+    script = (
+        "const E=require('%s/docs/engine.js');"
+        "console.log(JSON.stringify(%s.map(t=>E.windowsForTemp(t))));"
+    ) % (wortel, json.dumps(temps))
+    r = subprocess.run([node, "-e", script], capture_output=True, text=True)
+    if r.returncode:
+        return
+    st = LampSettings()
+    for t, js in zip(temps, json.loads(r.stdout)):
+        py = windows_for_temp(st, t)
+        assert py["tm_opt_shift"] == js["tm_opt_shift"], (t, py, js)
+        for f in ("tm_outer", "tm_mid", "tm_inner", "tm_loop",
+                  "tm_loop_relaxed"):
+            assert list(py[f]) == js[f], (t, f, py[f], js[f])

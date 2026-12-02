@@ -41,6 +41,12 @@ Standaardwaarden, grotendeels de Primer Explorer / Eiken-conventies:
 - Tm F1c/B1c 54–64 °C, F2/B2 en F3/B3 50–60 °C, LF/LB 53–62 °C — geijkt op
   41 gepubliceerde sets bij 50 mM Na⁺ zonder Mg²⁺ (zie `validation/`); ze
   horen bij een LAMP van 65 °C, zie Reactietemperatuur hieronder
+- lengte 18–22 nt (loop-primers 18–24). De ondergrens van 18 is er voor de
+  specificiteit: een 16-mer komt in een humaan genoom naar verwachting ~1,4
+  keer voor (4¹⁶ = 4,3·10⁹ tegen 6,2·10⁹ posities op beide strengen), een
+  18-mer 0,09 keer. In een bacterieel genoom maakt dat niet uit, in een monster
+  met humane achtergrond wel. 6 % van de 302 gepubliceerde primers is korter
+  dan 18 nt, dus we zijn hier iets strenger dan de praktijk.
 - GC 30–70 %, geen homopolymeer langer dan 4 nt
 - 3'-eind dG37 (laatste 5 nt) ≤ −3,5 kcal/mol
 - 5'-eind dG37 van **F1c/B1c** ≤ −4,0 kcal/mol — dat eind vormt in FIP/BIP de
@@ -92,11 +98,31 @@ niet in de webversie.
 
 ## Reactietemperatuur
 
-De Tm-vensters hierboven zijn de Primer Explorer-waarden en horen bij een LAMP
-van 65 °C. Draai je kouder of warmer, dan schuift het hele stelsel even hard
-mee: `--reaction-temp 60` trekt alle vier de vensters 5 °C omlaag. Dat is
-relevant zodra je Cas12b in één pot met de LAMP wil draaien, want die enzymen
-houden het boven ~60 °C niet.
+De Tm-vensters hierboven horen bij een LAMP van 65 °C. Dat is relevant zodra je
+Cas12b in één pot met de LAMP wil draaien, want die enzymen houden het boven
+~60 °C niet.
+
+**Afkoelen verruimt alleen naar beneden.** De fysische eis is dat primers
+*annealen* bij de reactietemperatuur, niet dat ze er precies op smelten: een
+primer met een Tm ruim boven de reactie anneal t prima, beter zelfs. Bij
+`--reaction-temp 58` zakt daarom alleen de ondergrens mee (F3/B3 wordt 43–60 in
+plaats van 50–60) en blijft het optimum op de 65 °C-waarde staan. Zo blijven
+primers van normale lengte de voorkeur houden en dient de verruiming alleen als
+uitweg bij een lastig target. Boven 65 °C schuift wél alles mee: dan heb je
+stabielere primers nodig.
+
+Dat het zo hoort, blijkt uit de praktijk: van de sets waarvan we de
+reactietemperatuur konden achterhalen draaien er twee onder de 63 °C (56 en
+60 °C), en die hebben een mediane primerlengte van 19 nt bij een mediane Tm van
+56,6 °C — tegen 20 nt en 56,9 °C bij de sets op 63–65 °C. Lager draaien gaat in
+de literatuur dus niet samen met zwakkere primers.
+
+Eerder schoven beide grenzen even hard mee. Dat had een vervelend gevolg: bij
+58 °C was 31 % van de gekozen primers korter dan 18 nt (de beste set had een F3
+van 17 nt en loop-primers van 16 nt), omdat een 7 °C lagere Tm alleen te halen
+is door korter of AT-rijker te worden — en de strafterm stuurde op het nieuwe
+venstermidden en trok dus actief naar de zwakste primers. Nu levert 55, 58, 62
+en 65 °C op hetzelfde target dezelfde set op.
 
 ```bash
 python3 -m lampcrispr target.fasta --enzyme aapcas12b --reaction-temp 60

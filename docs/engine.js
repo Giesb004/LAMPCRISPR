@@ -278,12 +278,22 @@
 
   function lampDefaults() {
     return {
-      len_f3: [17, 22], len_f2: [18, 22], len_f1: [18, 22], len_loop: [16, 24],
+      /* Ondergrens 18 nt: een 16-mer komt in een humaan genoom naar
+       * verwachting ~1,4 keer voor (4^16 = 4,3e9 tegen 6,2e9 posities op
+       * beide strengen), een 18-mer 0,09 keer. Korter is daarmee een
+       * specificiteitsrisico bij een humane achtergrond; de 41 gepubliceerde
+       * sets hebben een mediane lengte van 20 nt. */
+      len_f3: [18, 22], len_f2: [18, 22], len_f1: [18, 22], len_loop: [18, 24],
       /* Geijkt op 41 gepubliceerde LAMP-sets bij exact deze condities
        * (50 mM Na+, geen Mg2+, 250 nM oligo). Andere condities vragen andere
        * vensters: met 8 mM Mg2+ stijgt elke Tm ongeveer 10 graden. */
       tm_outer: [50.0, 60.0], tm_mid: [50.0, 60.0], tm_inner: [54.0, 64.0],
       tm_loop: [53.0, 62.0], tm_loop_relaxed: [47.0, 67.0],
+      /* De strafterm trekt naar het midden van het venster. Zakt bij een
+       * lagere reactietemperatuur alleen de ondergrens, dan verschuift dat
+       * midden en zou de zoeker alsnog de zwakste primers voortrekken. Deze
+       * verschuiving zet het optimum terug op de 65 C-waarde. */
+      tm_opt_shift: 0.0,
       gc: [30.0, 70.0], max_homopolymer: 4, dg_end_max: -3.5,
       /* Het 5'-eind van F1c/B1c wordt in FIP/BIP het eind dat de lus vormt,
        * dus daar telt stabiliteit; bij de andere primers is het 3'-eind het
@@ -309,18 +319,29 @@
     };
   }
 
-  /* De Primer Explorer-vensters horen bij een LAMP van 65 C; bij een andere
-   * reactietemperatuur schuift het hele stelsel even hard mee. */
+  /* De vensters horen bij een LAMP van 65 C. De eis is dat primers annealen
+   * bij de reactietemperatuur, niet dat ze er precies op smelten: een primer
+   * met een Tm ruim boven de reactie anneal t prima. Bij afkoelen zakt daarom
+   * alleen de ondergrens mee en blijft de bovengrens staan, zodat primers van
+   * normale lengte toegestaan blijven; het optimum blijft op de 65 C-waarde
+   * (tm_opt_shift). Dat sluit aan op wat gepubliceerde assays doen: sets die
+   * bij 56 tot 60 C draaien hebben een mediane primerlengte van 19 nt en een
+   * mediane Tm van 56,6 C, tegen 20 nt en 56,9 C bij 63 tot 65 C. Boven 65 C
+   * schuift alles wel mee: dan heb je stabielere primers nodig. */
   function windowsForTemp(reactionTemp) {
     var d = reactionTemp - 65.0;
     var base = lampDefaults();
-    return {
-      tm_outer: [base.tm_outer[0] + d, base.tm_outer[1] + d],
-      tm_mid: [base.tm_mid[0] + d, base.tm_mid[1] + d],
-      tm_inner: [base.tm_inner[0] + d, base.tm_inner[1] + d],
-      tm_loop: [base.tm_loop[0] + d, base.tm_loop[1] + d],
-      tm_loop_relaxed: [base.tm_loop_relaxed[0] + d, base.tm_loop_relaxed[1] + d]
-    };
+    var velden = ['tm_outer', 'tm_mid', 'tm_inner', 'tm_loop',
+                  'tm_loop_relaxed'];
+    var uit = {};
+    for (var i = 0; i < velden.length; i++) {
+      var f = velden[i];
+      uit[f] = d > 0 ? [base[f][0] + d, base[f][1] + d]
+                     : [base[f][0] + d, base[f][1]];
+    }
+    /* alleen de ondergrens zakt, dus het midden zakt met d/2: terugzetten */
+    uit.tm_opt_shift = d > 0 ? 0.0 : -d / 2.0;
+    return uit;
   }
 
   /* De Tm-vensters horen bij vaste condities (50 mM Na+, geen Mg2+, 250 nM).
@@ -382,7 +403,7 @@
     lo = lo === undefined ? 0 : lo;
     hi = hi === undefined ? seq.length : hi;
     var tmLo = tmWindow[0], tmHi = tmWindow[1];
-    var tmOpt = (tmLo + tmHi) / 2;
+    var tmOpt = (tmLo + tmHi) / 2 + (st.tm_opt_shift || 0);
     var gcLo = st.gc[0], gcHi = st.gc[1];
     var out = [];
     for (var length = lengths[0]; length <= lengths[1]; length++) {

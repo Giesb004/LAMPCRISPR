@@ -7,7 +7,7 @@ import sys
 
 from . import crispr as cr
 from . import report
-from .design import Settings as LampSettings
+from .design import Settings as LampSettings, windows_for_temp
 from .seqio import clean_sequence, read_fasta
 from .pipeline import constrain, run_with_notes
 
@@ -127,13 +127,10 @@ def main(argv: list[str] | None = None) -> int:
     # LAMP-instellingen
     lamp_st = LampSettings()
     if args.reaction_temp is not None:
-        # De Primer Explorer-vensters horen bij een reactie van 65 C; bij een
-        # andere temperatuur schuift het hele stelsel even hard mee.
-        d = args.reaction_temp - 65.0
-        for fld in ("tm_outer", "tm_mid", "tm_inner", "tm_loop",
-                    "tm_loop_relaxed"):
-            w = getattr(lamp_st, fld)
-            setattr(lamp_st, fld, (w[0] + d, w[1] + d))
+        # Zie windows_for_temp: bij afkoelen zakt alleen de ondergrens mee en
+        # blijft de voorkeur op primers van normale lengte staan.
+        for fld, val in windows_for_temp(lamp_st, args.reaction_temp).items():
+            setattr(lamp_st, fld, val)
     for opt, field in (("amplicon", "amplicon"), ("core", "core")):
         val = getattr(args, opt)
         if val:
