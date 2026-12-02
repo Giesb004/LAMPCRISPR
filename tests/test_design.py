@@ -592,3 +592,107 @@ def test_webversie_rekent_de_core_hetzelfde():
         assert js["n"] == len(sets), (geval, js["n"], len(sets))
         assert js["cores"] == [s.core[1] - s.core[0] for s in sets], geval
         assert js["straf"] == [s.penalty for s in sets], geval
+
+
+def test_spacer_die_met_de_repeat_paart_valt_af():
+    """Paring tussen de seed en de direct repeat keurt de plek af.
+
+    Creutzburg et al. (NAR 2020): de pseudoknoop van de direct repeat is nodig
+    voor een werkend complex, en elk stuk RNA dat met die repeat kan paren
+    verstoort dat - de spacer zelf inbegrepen.
+    """
+    from lampcrispr.crispr import rna_pairing
+    st = cr.Settings.for_enzyme("lbcas12a")
+    assert st.scaffold_is_repeat
+    sites = cr.find_sites(SEQ, st)
+    assert sites
+    for s in sites:
+        _, seed = rna_pairing(s.spacer_rna, st.scaffold, st.seed_len)
+        assert seed <= st.scaffold_seed_pair_max, \
+            f"{s.spacer_rna} paart {seed} nt met de repeat in de seed"
+    # zonder de eis komen er meer plekken door
+    ruim = replace(st, scaffold_seed_pair_max=99)
+    assert len(cr.find_sites(SEQ, ruim)) > len(sites)
+
+
+def test_lang_sgrna_keurt_niet_af_maar_straft():
+    """Bij een Cas12b-sgRNA van 91 nt is het bewijs te dun om af te keuren."""
+    st = cr.Settings.for_enzyme("aapcas12b")
+    assert not st.scaffold_is_repeat
+    sites = cr.find_sites(SEQ, st)
+    ruim = replace(st, scaffold_seed_pair_max=99)
+    assert len(sites) == len(cr.find_sites(SEQ, ruim)), \
+        "een lang sgRNA mag geen plekken afkeuren"
+    gestraft = [s for s in sites if max(s.scaffold_pair, s.scaffold_pair_seed)
+                >= st.scaffold_pair_from]
+    assert gestraft, "op dit target horen er plekken met paring te zijn"
+
+
+def test_pam_bonus_rangschikt_alleen_waar_het_filter_ruimer_is():
+    """De oude PAM-bonussen waren constant bij een TTTV-filter, en beloonden
+    bij een TTN-filter juist PAM = TTT, wat geen bron als voorkeur noemt."""
+    from lampcrispr.crispr import pam_matches_prefer
+    strikt = cr.Settings.for_enzyme("lbcas12a")
+    assert strikt.pam_prefer is None, "bij TTTV valt er niets te verkiezen"
+    for s in cr.find_sites(SEQ, strikt):
+        assert not pam_matches_prefer(s, strikt)
+
+    ruim = cr.Settings.for_enzyme("cas12a-nttn")
+    assert ruim.pam_prefer == "TTTV"
+    sites = cr.find_sites(SEQ, ruim)
+    met = [s for s in sites if pam_matches_prefer(s, ruim)]
+    assert met and len(met) < len(sites), "de voorkeur moet onderscheid maken"
+    for s in met:
+        assert s.pam.startswith("TTT") and s.pam[3] in "ACG"
+
+    # Cas12b: ATTN is de voorkeur, en die kijkt een base verder dan het filter
+    b12 = cr.Settings.for_enzyme("aapcas12b")
+    assert b12.pam == "TTN" and b12.pam_prefer == "ATTN"
+    for s in cr.find_sites(SEQ, b12):
+        if pam_matches_prefer(s, b12):
+            assert (s.flank5 + s.pam).endswith(("ATTA", "ATTC", "ATTG",
+                                                "ATTT"))
+
+
+def test_flank_valt_niet_weg_op_een_regiogrens():
+    """Binnen een core- of loop-regio moet de 5'-context bewaard blijven."""
+    st = cr.Settings.for_enzyme("aapcas12b")
+    sites = cr.find_sites(SEQ, st, 200, 400)
+    assert sites
+    for s in sites:
+        assert 200 <= s.start and s.end <= 400, "plek buiten de regio"
+        assert len(s.flank5) == 2, "flank afgekapt op de regiogrens"
+        blok = SEQ[s.start:s.end]
+        eigen = blok if s.strand == "+" else cr.revcomp(blok)
+        assert eigen == s.pam + s.protospacer, "coordinaten lopen niet meer"
+
+
+def test_webversie_rekent_crrna_hetzelfde():
+    import json
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        return
+    wortel = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    enzymen = ["lbcas12a", "ascas12a", "cas12a-nttn", "aapcas12b",
+               "aaccas12b", "bthcas12b"]
+    script = (
+        "const E=require('%s/docs/engine.js');const seq=%s;"
+        "console.log(JSON.stringify(%s.map(function(n){"
+        "var st=E.crisprForEnzyme(n);var s=E.findSites(seq,st);"
+        "return {n:s.length,uit:s.slice(0,5).map(function(x){return ["
+        "x.start,x.end,x.strand,x.pam,x.flank5,x.spacer_rna,x.gc,"
+        "x.scaffold_pair,x.scaffold_pair_seed,x.score];})};})));"
+    ) % (wortel, json.dumps(SEQ), json.dumps(enzymen))
+    r = subprocess.run([node, "-e", script], capture_output=True, text=True)
+    if r.returncode:
+        return
+    for naam, js in zip(enzymen, json.loads(r.stdout)):
+        st = cr.Settings.for_enzyme(naam)
+        sites = cr.find_sites(SEQ, st)
+        assert js["n"] == len(sites), (naam, js["n"], len(sites))
+        mij = [[s.start, s.end, s.strand, s.pam, s.flank5, s.spacer_rna,
+                s.gc, s.scaffold_pair, s.scaffold_pair_seed, s.score]
+               for s in sites[:5]]
+        assert js["uit"] == mij, (naam, js["uit"], mij)

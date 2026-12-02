@@ -224,6 +224,43 @@ Hoe permissief de PAM is bepaalt hoe makkelijk dit lukt: bij `NTTN` staan
 alleen posities 2 en 3 vast, dus ongeveer 1 op de 16 posities per streng is
 een PAM. Bij `TTN` (Cas12b) is dat 1 op de 4 en vind je vrijwel altijd iets.
 
+## Welk crRNA is het beste?
+
+Dit is de zwakste schakel in elke LAMP-CRISPR-tool, de onze inbegrepen, en dat
+komt niet door gebrek aan moeite maar door de biologie. Creutzburg et al.
+([NAR 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7102956)) lieten zien dat
+spacer Sp8 0 % activiteit gaf terwijl Sp12 tot de snelste hoorde, bij vier
+basen verschil, en dat het effect van één base afhangt van zijn buren. Hun
+eigen conclusie: *"The effect on target cleavage by a single nucleotide change
+in a spacer often depends on its surrounding nucleotides."* Wie beweert dat hij
+het beste crRNA kan voorspellen, overvraagt de literatuur.
+
+Wat er wél uit volgt en hier is ingebouwd:
+
+- **De spacer mag niet paren met het scaffold.** Cas12a heeft de pseudoknoop
+  van zijn direct repeat nodig om een werkend complex te vormen, en elk stuk
+  RNA dat met die repeat kan paren verstoort dat — de spacer zelf inbegrepen.
+  Paring van meer dan 4 nt met de PAM-proximale seed (positie 1–6) keurt een
+  plek af; paring verderop wordt gestraft. Op het testfragment valt daardoor
+  3 van de 20 LbCas12a-plekken af, en twee daarvan stonden op plek 7 en 8 van
+  onze eigen ranglijst — dus ruim binnen wat je als alternatief voorgelegd
+  kreeg. Bij een Cas12b-sgRNA van 91 nt wordt alleen gestraft: dat bewijs gaat
+  over de korte Cas12a-repeat, niet over een lang sgRNA.
+- **De PAM-voorkeur komt van het enzym**, en geldt alleen waar het filter
+  ruimer is dan de voorkeur. Bij een filter van TTTV valt er niets te
+  verkiezen; bij NTTN is TTTV de voorkeur; bij het TTN-filter van Cas12b is
+  ATTN de voorkeur, wat een base verder naar 5' kijkt dan het filter afdwingt.
+  Daarvoor wordt nu 2 nt 5'-context van de PAM bewaard.
+- **De score is geen activiteitsvoorspelling.** Bestel twee of drie
+  kandidaten en vergelijk ze nat. De score sorteert alleen wat aantoonbaar
+  ongunstig is naar onderen.
+
+Wat er bewust níét in zit: machine-learning-scores van het DeepCpf1-type (die
+zijn getraind op cis-cleavage in menselijke cellen met chromatine-
+toegankelijkheid als kenmerk, een ander mechanisme dan trans-cleavage op een
+LAMP-product in een buisje) en echte RNA-vouwing met basenparings-kansen (dat
+vraagt een partitiefunctie, en die moet dan ook identiek in JavaScript werken).
+
 ## Andere enzymen
 
 | preset | PAM | spacer | scaffold | thermostabiel |
@@ -239,6 +276,36 @@ een PAM. Bij `TTN` (Cas12b) is dat 1 op de 4 en vind je vrijwel altijd iets.
 
 Het standaardenzym is `aapcas12b`. De webversie toont alleen de eerste vijf;
 de rest blijft via `--enzyme` beschikbaar in de Python-versie.
+
+### PAM's per ortholoog
+
+| enzym | PAM in de tool | voorkeur | bron |
+|---|---|---|---|
+| AacCas12b | TTN | ATTN | TTN gepubliceerd; ATTN van de zusterorthologen |
+| AapCas12b (= AaCas12b) | TTN | ATTN | idem; TTN ook bevestigd in een GFP-screen in HEK293T |
+| BthCas12b | ATTN | — | ATTN gepubliceerd |
+| BhCas12b v4 | niet in de tool | — | ATTN (Strecker et al. 2019) |
+| LbCas12a, AsCas12a | TTTV | — | klassieke Cas12a-PAM |
+
+De Cas12b-familie lijkt één geconserveerd T-rijk motief te gebruiken: een
+karakterisering van NiCas12b
+([Adv Sci 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC11423069)) vond TTN
+voor NiCas12b én AaCas12b in een GFP-activatiescreen in HEK293T, en meldt dat
+DtCas12b, AlicCas12b en ThCas12b dezelfde voorkeur tonen. Geen van de bronnen
+die hier narekenbaar waren noemt een PAM-variant die níét werkt, dus er wordt
+ook geen variant uitgesloten. Zie de noot hieronder.
+
+**Onbeslist.** Er bestaat een rapport over rijst-editing (toegeschreven aan
+Ming et al. 2020, *CRISPR–Cas12b enables efficient plant genome engineering*)
+dat AacCas12b en AaCas12b VTTV-PAM's zou laten herkennen met een voorkeur voor
+ATTV en GTTG, waarbij zes VTTTV-plekken nauwelijks geëdit werden en
+CTTG-, GTTC-, CTTC- en GTTA-plekken grotendeels niet. Als dat klopt, zou je
+CTT\*, GTTA, GTTC en \*TTT willen uitsluiten voor deze twee orthologen. Dat is
+hier **niet** ingebouwd, omdat die claim alleen uit zoekresultaten en een
+octrooitekst kwam: Nature Plants, Cell Discovery en de CRISPR Journal zijn
+vanuit de ontwikkelomgeving niet te lezen, dus het primaire artikel is niet
+nagekeken. Wel is de oude score-regel verwijderd die PAM = TTT juist beloonde,
+want daarvoor is geen enkele bron te vinden.
 
 ### Scaffolds
 

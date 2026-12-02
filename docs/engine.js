@@ -785,51 +785,101 @@
   var ENZYMES = {
     'cas12a-nttn': {
       pam: 'NTTN', side: 5, spacer: [20, 23], scaffold: SC_LB,
+      pamPrefer: 'TTTV', scaffoldIsRepeat: true,
       label: 'Cas12a, ruime PAM (NTTN)', tempMax: null,
       note: 'Ruime PAM-variant (o.a. enAsCas12a). Cas12a is niet thermostabiel: gebruik een twee-staps protocol (eerst LAMP, daarna de Cas-reactie bij 37 C).'
     },
     'cas12a-tttv': {
       pam: 'TTTV', side: 5, spacer: [20, 23], scaffold: SC_LB,
+      pamPrefer: null, scaffoldIsRepeat: true,
       label: 'Cas12a, strikte PAM (TTTV)', tempMax: null,
       note: 'Klassieke Cas12a-PAM. Niet thermostabiel: twee-staps protocol.'
     },
     'lbcas12a': {
       pam: 'TTTV', side: 5, spacer: [20, 23], scaffold: SC_LB,
+      pamPrefer: null, scaffoldIsRepeat: true,
       label: 'LbCas12a (TTTV)', tempMax: null,
       note: 'Lachnospiraceae bacterium ND2006. Niet thermostabiel: twee-staps protocol.'
     },
     'ascas12a': {
       pam: 'TTTV', side: 5, spacer: [20, 23], scaffold: SC_AS,
+      pamPrefer: null, scaffoldIsRepeat: true,
       label: 'AsCas12a (TTTV)', tempMax: null,
       note: 'Acidaminococcus sp. BV3L6. Niet thermostabiel: twee-staps protocol.'
     },
     'aapcas12b': {
       pam: 'TTN', side: 5, spacer: [20, 20], scaffold: SC_AAC,
+      /* ATTN is de gepubliceerde PAM van de zusterorthologen BthCas12b en
+       * BhCas12b v4; voor deze twee is TTN het gepubliceerde motief. Daarom
+       * voorkeur, geen filter. Het scaffold is hier een sgRNA van 91 nt en
+       * geen Cas12a-achtige direct repeat, dus seed-paring wordt gestraft. */
+      pamPrefer: 'ATTN', scaffoldIsRepeat: false,
       label: 'AapCas12b - Alicyclobacillus acidiphilus (TTN)', tempMax: 60,
       note: 'Thermostabiel, gebruikt in STOPCovid voor one-pot RT-LAMP. Activiteit valt weg boven ~60 C. sgRNA van 111 nt: 91 nt scaffold + 20 nt spacer, zoals gepubliceerd in STOPCovid.'
     },
     'aaccas12b': {
       pam: 'TTN', side: 5, spacer: [20, 20], scaffold: SC_AAC,
+      /* ATTN is de gepubliceerde PAM van de zusterorthologen BthCas12b en
+       * BhCas12b v4; voor deze twee is TTN het gepubliceerde motief. Daarom
+       * voorkeur, geen filter. Het scaffold is hier een sgRNA van 91 nt en
+       * geen Cas12a-achtige direct repeat, dus seed-paring wordt gestraft. */
+      pamPrefer: 'ATTN', scaffoldIsRepeat: false,
       label: 'AacCas12b - Alicyclobacillus acidoterrestris (TTN)', tempMax: 60,
       note: 'Thermostabiel. Activiteit valt weg boven ~60 C. Het scaffold hier is het AacCas12b-scaffold uit STOPCovid; controleer het tegen het protocol van je leverancier.'
     },
     'bthcas12b': {
       pam: 'ATTN', side: 5, spacer: [19, 20], scaffold: null,
+      pamPrefer: null, scaffoldIsRepeat: false,
       label: 'BthCas12b - Bacillus thermoamylovorans (ATTN)', tempMax: 60,
       note: 'Strakkere PAM (ATTN). De verwerkte crRNA-spacer is 19 nt; 20 nt wordt ook gebruikt. Het sgRNA-scaffold staat alleen in de supplementaire data van Teng et al. (2019) en is hier niet ingevuld: plak het zelf in het scaffold-veld.'
     },
     'spcas9': {
       pam: 'NGG', side: 3, spacer: [20, 20], scaffold: null,
+      pamPrefer: null, scaffoldIsRepeat: false,
       label: 'SpCas9 (NGG)', tempMax: null,
       note: "PAM ligt 3' van de protospacer. Niet thermostabiel: twee-staps protocol."
     }
   };
 
+  /* Watson-Crick-paren voor RNA. Zie rna_pairing in lampcrispr/crispr.py. */
+  var RNA_PAAR = { A: 'U', U: 'A', G: 'C', C: 'G' };
+  var FLANK5 = 2;
+
+  /* Langste aaneengesloten Watson-Crick-paring tussen spacer en other; geeft
+   * [langste paring overal, langste paring die de seed raakt]. Cas12a heeft de
+   * pseudoknoop van zijn direct repeat nodig, en elk stuk RNA dat daarmee kan
+   * paren verstoort dat - de spacer zelf inbegrepen (Creutzburg et al., NAR
+   * 2020). */
+  function rnaPairing(spacer, other, seedLen) {
+    if (!other) return [0, 0];
+    seedLen = seedLen === undefined ? 6 : seedLen;
+    var beste = 0, besteSeed = 0;
+    for (var i = 0; i < spacer.length; i++) {
+      for (var j = 0; j < other.length; j++) {
+        var k = 0;
+        while (i + k < spacer.length && j - k >= 0
+               && RNA_PAAR[spacer[i + k]] === other[j - k]) k++;
+        if (k > beste) beste = k;
+        if (k && i < seedLen && k > besteSeed) besteSeed = k;
+      }
+    }
+    return [beste, besteSeed];
+  }
+
   function crisprDefaults() {
     return {
       pam: 'NTTN', pam_side: 5, spacer_len: [20, 23],
       gc: [25.0, 70.0], max_homopolymer: 4,
-      scaffold: 'AAUUUCUACUAAGUGUAGAU'
+      scaffold: 'AAUUUCUACUAAGUGUAGAU',
+      /* Voorkeurs-PAM als IUPAC-motief, uitgelijnd op het 3'-eind van de PAM
+       * en desnoods langer dan pam zelf (dan wordt flank5 meegelezen). Alleen
+       * zinvol waar het filter ruimer is dan de voorkeur. */
+      pam_prefer: null, pam_prefer_bonus: 1.0,
+      /* Is scaffold een Cas12a-achtige direct repeat of een lang Cas12b-sgRNA?
+       * Alleen bij een direct repeat wordt paring met de seed afgekeurd. */
+      scaffold_is_repeat: true, seed_len: 6,
+      scaffold_seed_pair_max: 4, scaffold_pair_from: 5,
+      scaffold_pair_penalty: 0.6
     };
   }
 
@@ -841,6 +891,9 @@
     st.pam_side = e.side;
     st.spacer_len = [e.spacer[0], e.spacer[1]];
     st.scaffold = e.scaffold;
+    st.pam_prefer = e.pamPrefer === undefined ? null : e.pamPrefer;
+    st.scaffold_is_repeat = e.scaffoldIsRepeat === undefined
+      ? true : e.scaffoldIsRepeat;
     return st;
   }
 
@@ -853,11 +906,13 @@
     return true;
   }
 
-  function mkSite(strand, start, end, pam, proto, gc) {
+  function mkSite(strand, start, end, pam, proto, gc, flank5, par, parSeed) {
     return {
       strand: strand, start: start, end: end, pam: pam, protospacer: proto,
       spacer_rna: proto.replace(/T/g, 'U'), gc: gc,
-      region: '', conflict: '', score: 0, note: ''
+      region: '', conflict: '', score: 0, note: '',
+      flank5: flank5 || '', scaffold_pair: par || 0,
+      scaffold_pair_seed: parSeed || 0
     };
   }
 
@@ -879,23 +934,54 @@
         var gc = gcPercent(proto);
         if (!(st.gc[0] <= gc && gc <= st.gc[1])) continue;
         if (maxHomopolymer(proto) > st.max_homopolymer) continue;
+        var spacerRna = proto.replace(/T/g, 'U');
+        /* Paring tussen spacer en scaffold. Bij een Cas12a-achtige direct
+         * repeat is paring met de seed vrijwel dodelijk, dus die kandidaten
+         * vallen af; bij een lang sgRNA wordt alleen gestraft. */
+        var par = 0, parSeed = 0;
+        if (st.scaffold) {
+          var pr = rnaPairing(spacerRna, st.scaffold, st.seed_len);
+          par = pr[0]; parSeed = pr[1];
+          if (st.scaffold_is_repeat && parSeed > st.scaffold_seed_pair_max) {
+            continue;
+          }
+        }
+        var flank = st.pam_side === 5
+          ? seq.slice(Math.max(0, i - FLANK5), i) : '';
         var ab = offsetMap(i, i + total);
-        out.push(mkSite(strand, ab[0], ab[1], pam, proto, rnd(gc, 1)));
+        out.push(mkSite(strand, ab[0], ab[1], pam, proto, rnd(gc, 1),
+                        flank, par, parSeed));
       }
     }
     return out;
   }
 
+  /* Past de PAM, met zijn 5'-context, op het voorkeursmotief? Te weinig
+   * context bewaard -> nee, liever geen bonus dan een bonus op een gok. */
+  function pamMatchesPrefer(s, st) {
+    var motief = st.pam_prefer;
+    if (!motief || st.pam_side !== 5) return false;
+    var heel = (s.flank5 || '') + s.pam;
+    if (heel.length < motief.length) return false;
+    return matchPam(heel.slice(heel.length - motief.length), motief);
+  }
+
   function scoreSite(s, st) {
     var sc = 10.0;
     sc -= Math.abs(s.gc - 50.0) * 0.06;
-    if (st.pam_side === 5 && s.pam.slice(1, 3) === 'TT') {
-      if (s.pam[0] === 'T') sc += 1.5;
-      if (s.pam.length >= 4 && 'ACG'.indexOf(s.pam[3]) !== -1) sc += 0.5;
-    }
+    /* PAM-voorkeur. Hier stonden eerder een bonus voor "PAM begint met T" en
+     * een bonus voor een V op positie 4. Bij een filter van TTTV zijn die
+     * allebei per definitie waar: 2,0 punt bij elke kandidaat, die niets
+     * rangschikte. Bij een filter van TTN gold de eerste alleen voor PAM =
+     * TTT, dus werd daar een voorkeur beloond die geen bron noemt. */
+    if (pamMatchesPrefer(s, st)) sc += (st.pam_prefer_bonus || 0);
     if (s.protospacer[0] === 'T') sc += 0.2;
     if (s.protospacer.indexOf('TTTT') !== -1) sc -= 1.0;
     sc -= Math.max(0, maxHomopolymer(s.protospacer) - 3) * 0.4;
+    var ergste = Math.max(s.scaffold_pair_seed || 0, s.scaffold_pair || 0);
+    if (ergste >= st.scaffold_pair_from) {
+      sc -= (ergste - st.scaffold_pair_from + 1) * st.scaffold_pair_penalty;
+    }
     return sc;
   }
 
@@ -918,18 +1004,25 @@
     seq = seq.toUpperCase();
     lo = lo === undefined ? 0 : lo;
     hi = hi === undefined ? seq.length : hi;
-    var window = seq.slice(lo, hi);
+    /* Het venster wordt met FLANK5 verbreed zodat de 5'-context van een PAM
+     * op de regiogrens niet wegvalt; kandidaten die daardoor buiten [lo, hi)
+     * vallen worden hieronder weggefilterd. */
+    var wLo = Math.max(0, lo - FLANK5);
+    var wHi = Math.min(seq.length, hi + FLANK5);
+    var window = seq.slice(wLo, wHi);
     var n = window.length;
 
     var plus = scanStrand(window, '+', function (a, b) {
-      return [lo + a, lo + b];
+      return [wLo + a, wLo + b];
     }, st);
     var rc = revcomp(window);
     var minus = scanStrand(rc, '-', function (a, b) {
-      return [lo + n - b, lo + n - a];
+      return [wLo + n - b, wLo + n - a];
     }, st);
 
-    var sites = plus.concat(minus);
+    var sites = plus.concat(minus).filter(function (x) {
+      return lo <= x.start && x.end <= hi;
+    });
     for (var i = 0; i < sites.length; i++) {
       sites[i].score = rnd(scoreSite(sites[i], st), 3);
     }
@@ -1258,7 +1351,8 @@
     constrain: constrain,
     candidates: candidates, design: design, setOligos: setOligos,
     findSites: findSites, annotateForLampSet: annotateForLampSet,
-    matchPam: matchPam, effectiveCoreMin: effectiveCoreMin,
+    matchPam: matchPam, pamMatchesPrefer: pamMatchesPrefer,
+    rnaPairing: rnaPairing, effectiveCoreMin: effectiveCoreMin,
     runWithNotes: runWithNotes, parseInput: parseInput, rnd: rnd
   };
 

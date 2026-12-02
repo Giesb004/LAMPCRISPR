@@ -349,6 +349,14 @@ fieldset legend { padding: 0; font-size: 12.5px; font-weight: 600; color: var(--
   font-variant-numeric: tabular-nums;
 }
 .stats b { color: var(--fg); font-weight: 600; }
+.cr-goed, .cr-let {
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+.cr-goed { background: var(--accent-soft); color: var(--accent); }
+.cr-let { background: var(--warn-bg); color: var(--warn); }
 /* Driehoekje achter een maat die buiten de gepubliceerde praktijk valt. Geen
    fout, wel iets om te zien. */
 .buiten { color: var(--warn); font-size: 9px; vertical-align: 1px; }
@@ -742,6 +750,9 @@ footer.foot li { margin-bottom: 3px; }
               <li>Geen secundaire structuur van het target.</li>
               <li>Geen Tm voor FIP en BIP als geheel &mdash; alleen voor de losse delen (F1c, F2, B1c, B2), zoals Primer Explorer dat ook doet.</li>
               <li>Geen eis op de Tm-spreiding binnen een set &mdash; alleen een melding boven 8 &deg;C. De strafterm trekt elke primer naar het midden van zijn venster, waardoor de spreiding normaal rond 4 &deg;C uitkomt tegen een mediaan van 5,9 &deg;C in gepubliceerde sets; de uitschieters komen vrijwel altijd van een loop-primer uit het nood-venster, en die wil je houden.</li>
+              <li><strong>De crRNA-score is geen activiteitsvoorspelling.</strong> Bij Cas12a kan &eacute;&eacute;n base het verschil maken tussen niets en volledige activiteit, en dat effect hangt af van de omringende basen: in Creutzburg et al. (NAR 2020) gaf spacer Sp8 0% terwijl Sp12 tot de snelste hoorde, bij vier basen verschil. Niemand kan dat voorspellen. Bestel twee of drie kandidaten en vergelijk ze nat.</li>
+              <li>Geen RNA-vouwing. Of de spacer met het scaffold kan paren wordt geschat met aaneengesloten Watson-Crick-paring, niet met een partitiefunctie; basenparings-kansen en vouwenergie&euml;n zitten er niet in.</li>
+              <li>Geen specificiteitscheck op het crRNA zelf. Een protospacer die elders in de achtergrond voorkomt wordt niet opgemerkt.</li>
               <li>Niet nat gevalideerd. Dit is een designhulpmiddel.</li>
             </ul>
           </div>
@@ -751,6 +762,8 @@ footer.foot li { margin-bottom: 3px; }
               <li>Tm: nearest-neighbour met SantaLucia (1998) unified parameters en entropie-gebaseerde zoutcorrectie; gelijk aan Biopython <span style="font-family:var(--mono)">Tm_NN</span> tot &lt;0,01 &deg;C bij dezelfde condities.</li>
               <li>Mg&sup2;&#8314; via [Na&#8314;]eq = [Na&#8314;] + 120&middot;&radic;([Mg&sup2;&#8314;]&minus;[dNTP]). De Tm-vensters zijn geijkt bij 250 nM, 50 mM Na&#8314;, geen Mg&sup2;&#8314;, en schuiven mee als je die condities verandert &mdash; met 8 mM Mg&sup2;&#8314; ruim 10 &deg;C. Zo komen er dezelfde primers uit en horen de getoonde Tm's bij de reactie.</li>
               <li>3'-eind &Delta;G37 &le; &minus;4,0 kcal/mol, gelijk aan Primer Explorer en de NEB-tool; voor F1c/B1c daarnaast 5'-eind &le; &minus;4,0, want dat eind vormt in FIP/BIP de lus. Op de 220 gepubliceerde primers met een vrij 3'-eind faalt er precies &eacute;&eacute;n, en op 82 F1c/B1c-primers haalt 100% de 5'-drempel.</li>
+              <li>crRNA-keuze: de spacer mag niet paren met het crRNA-scaffold. Cas12a heeft de pseudoknoop van zijn direct repeat nodig om een werkend complex te vormen, en elk stuk RNA dat daarmee kan paren verstoort dat &mdash; de spacer zelf inbegrepen (Creutzburg et al., NAR 2020). Paring van meer dan 4 nt met de PAM-proximale seed (positie 1&ndash;6) keurt een plek af; paring verderop wordt gestraft. Bij een Cas12b-sgRNA van 91 nt wordt alleen gestraft, want dat bewijs gaat over de korte Cas12a-repeat.</li>
+              <li>PAM-voorkeur komt van het enzym en geldt alleen waar het filter ruimer is dan de voorkeur: bij een filter van TTTV valt er niets te verkiezen, bij NTTN is TTTV de voorkeur, en bij het TTN-filter van Cas12b is ATTN de voorkeur &mdash; dat is de gepubliceerde PAM van de zusterorthologen BthCas12b en BhCas12b v4. Die voorkeur kijkt een base verder naar 5' dan het filter afdwingt.</li>
               <li>Dimeren en haarspelden: &Delta;G37 van de best passende uitlijning met dezelfde nearest-neighbour stapelingsenergie&euml;n. Dimeren waar een 3'-eind in zit worden apart gerapporteerd, want die kunnen verlengd worden.</li>
               <li>Afstands- en Tm-criteria volgen de Primer Explorer-conventies; het F2&ndash;F1c venster is geijkt op 41 gepubliceerde sets. Let op de meetlat: de literatuurnorm van 40&ndash;60 nt is gemeten van 5'-eind tot 5'-eind, wij rekenen intern tot het verre eind van F1c (55&ndash;90 nt). Per set staan beide getallen.</li>
               <li>De core tussen F1c en B1c komt in de dumbbell-steel terecht, en een langere steel vertraagt de amplificatie. Elk nt boven de kleinste core waarin PAM en protospacer passen kost 0,15 strafpunt, zodat korte cores bovenaan komen: zonder die straf woog core-lengte alleen mee via het amplicon (0,01/nt) en verloor ze altijd van de crRNA-score. Gepubliceerde sets houden daar mediaan 8 nt, p95 28, maximaal 32.</li>
@@ -1372,6 +1385,26 @@ footer.foot li { margin-bottom: 3px; }
     return card;
   }
 
+  /* Twee dingen die de score bepalen maar die je anders niet ziet: of de PAM
+     op het voorkeursmotief van dit enzym past, en of de spacer met het
+     scaffold kan paren. Dat laatste verstoort de pseudoknoop die Cas12a nodig
+     heeft; bij een Cas12a-repeat zijn de ergste gevallen al afgekeurd. */
+  function crMerk(site) {
+    var uit = '';
+    var m = state.crSt && state.crSt.pam_prefer;
+    if (m && E.pamMatchesPrefer && E.pamMatchesPrefer(site, state.crSt)) {
+      uit += '<span class="cr-goed" title="past op het voorkeursmotief ' + m +
+             ' van dit enzym">' + m + '</span>';
+    }
+    var par = Math.max(site.scaffold_pair_seed || 0, site.scaffold_pair || 0);
+    if (par >= (state.crSt.scaffold_pair_from || 5)) {
+      uit += '<span class="cr-let" title="de spacer kan ' + par +
+             ' nt aaneengesloten paren met het scaffold; dat kan de pseudoknoop' +
+             ' verstoren die het enzym nodig heeft">scaffold ' + par + ' nt</span>';
+    }
+    return uit;
+  }
+
   function crRow(site, k, idx) {
     var b = el('button', 'cr-row');
     b.type = 'button';
@@ -1383,7 +1416,7 @@ footer.foot li { margin-bottom: 3px; }
     head.innerHTML = '<span>' + site.region + '</span><span>streng ' + site.strand + '</span>' +
       '<span>' + (off(site.start) + 1) + '&ndash;' + off(site.end) + '</span>' +
       '<span>GC ' + site.gc.toFixed(1) + '%</span><span>score ' + site.score.toFixed(2) +
-      '</span><span class="cr-chev">&#9662;</span>';
+      '</span>' + crMerk(site) + '<span class="cr-chev">&#9662;</span>';
     body.appendChild(head);
     var sq = el('div', 'cr-seq');
     var pamFirst = state.crSt.pam_side === 5;
