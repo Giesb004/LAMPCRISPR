@@ -1359,6 +1359,12 @@ details.cat > ul { margin: 0 0 8px; }
       }
       ol.appendChild(d);
     });
+    /* Het gekozen crRNA hoort bij wat je bestelt, dus het staat in dezelfde
+       lijst. De inhoud wordt door syncKeuze gezet en ververst zodra je een
+       andere kandidaat aanklikt. */
+    var crRij = el('div', 'oligo');
+    crRij.id = 'ord-' + idx + '-crRNA';
+    ol.appendChild(crRij);
     sec.appendChild(ol);
 
     var hasRel = E.setOligos(s).some(function (o) { return o.relaxed; });
@@ -1460,6 +1466,7 @@ details.cat > ul { margin: 0 0 8px; }
 
     // ---- crRNA ----
     sec = el('div', 'section');
+    var crSec = sec;
     sec.appendChild(el('div', 'eyebrow', 'crRNA-kandidaten' + (s.crispr.length > 6 ? ' (beste 6 van ' + s.crispr.length + ')' : '')));
     if (!s.crispr.length) {
       sec.appendChild(el('div', 'cr-note', 'Geen PAM-plek gevonden in de core- of loop-regio\'s.'));
@@ -1479,7 +1486,11 @@ details.cat > ul { margin: 0 0 8px; }
        uitklappen. Set 1 staat open, de rest dicht. */
     var romp = el('div', 'set-body');
     while (card.children.length > 1) romp.appendChild(card.children[1]);
+    /* Volgorde: eerst de kaart, dan de crRNA-keuze, dan wat je bestelt. De
+       keuze staat tussen die twee in omdat ze allebei beinvloedt: de kaart
+       toont de gekozen plek en de besteloligo's bevatten het gekozen crRNA. */
     romp.insertBefore(kaartSec, romp.firstChild);
+    romp.insertBefore(crSec, kaartSec.nextSibling);
     card.appendChild(romp);
 
     var open = idx === 0;
@@ -1491,18 +1502,36 @@ details.cat > ul { margin: 0 0 8px; }
     head.title = open ? 'klik om in te klappen' : 'klik om deze set te bekijken';
     head.appendChild(el('span', 'set-chev', '\u25BE'));
 
+    function zet(openen) {
+      romp.hidden = !openen;
+      card.classList.toggle('dicht', !openen);
+      card.setAttribute('aria-expanded', String(openen));
+      head.title = openen ? 'klik om in te klappen'
+                          : 'klik om deze set te bekijken';
+    }
+    card.sluitSet = function () { if (!romp.hidden) zet(false); };
+
     function klap() {
-      var nu = romp.hidden;
-      romp.hidden = !nu;
-      card.classList.toggle('dicht', !nu);
-      card.setAttribute('aria-expanded', String(nu));
-      head.title = nu ? 'klik om in te klappen' : 'klik om deze set te bekijken';
+      var openen = romp.hidden;
+      /* Accordeon: er staat er hooguit een open, zodat je niet door een
+         vorige set heen hoeft te scrollen om bij de volgende te komen. */
+      if (openen) {
+        var kaarten = document.querySelectorAll('#results .panel.set');
+        for (var i = 0; i < kaarten.length; i++) {
+          if (kaarten[i] !== card && kaarten[i].sluitSet) kaarten[i].sluitSet();
+        }
+      }
+      zet(openen);
       /* De sequentieweergave rekent met de breedte van het vak; in een
          ingeklapte kaart is die 0, dus pas bij het openen tekenen. */
-      if (nu && !card.getAttribute('data-getekend')) {
+      if (openen && !card.getAttribute('data-getekend')) {
         card.setAttribute('data-getekend', '1');
         drawSeq(s, idx);
-        markConflict(s, idx);
+        syncKeuze(s, idx);
+      }
+      if (openen) {
+        var top = card.getBoundingClientRect().top;
+        if (top < 0) card.scrollIntoView({ block: 'start' });
       }
     }
     head.addEventListener('click', klap);
@@ -1512,7 +1541,7 @@ details.cat > ul { margin: 0 0 8px; }
 
     if (open) {
       card.setAttribute('data-getekend', '1');
-      setTimeout(function () { drawSeq(s, idx); markConflict(s, idx); }, 0);
+      setTimeout(function () { drawSeq(s, idx); syncKeuze(s, idx); }, 0);
     }
     return card;
   }
@@ -1622,7 +1651,7 @@ details.cat > ul { margin: 0 0 8px; }
       }
       var s = state.res[idx];
       drawSeq(s, idx);
-      markConflict(s, idx);
+      syncKeuze(s, idx);
       var tr = document.getElementById('tr-' + idx);
       if (tr) tr.parentNode.replaceChild(buildTrack(s, idx), tr);
     });
@@ -1631,7 +1660,10 @@ details.cat > ul { margin: 0 0 8px; }
 
   /* Streept de loop-primer door die je moet laten vallen voor het gekozen
    * crRNA, zodat hij niet per ongeluk mee besteld wordt. */
-  function markConflict(s, idx) {
+  /* Alles wat van de gekozen kandidaat afhangt op een plek bijwerken: de
+     doorgestreepte loop-primer en de crRNA-regel in de bestellijst. */
+  function syncKeuze(s, idx) {
+    vulCrrnaRegel(s, idx);
     var site = pickedSite(s, idx);
     ['LF', 'LB'].forEach(function (nm) {
       var row = document.getElementById('ord-' + idx + '-' + nm);
@@ -1645,6 +1677,92 @@ details.cat > ul { margin: 0 0 8px; }
           : '';
       }
     });
+  }
+
+  /* De regel voor het gekozen crRNA in de bestellijst. Toont het volledige
+     oligo dat je bestelt: scaffold plus spacer, elk in hun eigen kleur, met
+     de onderdelen eronder zoals bij FIP en BIP. */
+  function vulCrrnaRegel(s, idx) {
+    var rij = document.getElementById('ord-' + idx + '-crRNA');
+    if (!rij) return;
+    rij.innerHTML = '';
+    rij.className = 'oligo';
+    var site = pickedSite(s, idx);
+    if (!site) {
+      rij.className = 'oligo none';
+      var k0 = el('div', 'olig-head');
+      k0.appendChild(el('span', 'nm', 'crRNA'));
+      rij.appendChild(k0);
+      rij.appendChild(el('div', 'olig-seq',
+        'geen crRNA-plek gevonden in deze set'));
+      return;
+    }
+
+    var scaf = state.crSt && state.crSt.scaffold ? state.crSt.scaffold : '';
+    var vol = scaf + site.spacer_rna;
+
+    var kop = el('div', 'olig-head');
+    var nm = el('span', 'nm');
+    nm.innerHTML = '<span class="chip" style="background:var(--c-cr)"></span>crRNA';
+    kop.appendChild(nm);
+    kop.appendChild(el('span', 'nt', vol.length + ' nt RNA'));
+    if (!scaf) {
+      var md = el('div', 'meta');
+      md.innerHTML =
+        '<span>' + (off(site.start) + 1) + '&ndash;' + off(site.end) + '</span>' +
+        '<span>' + site.strand + '</span>' +
+        '<span>GC ' + site.gc.toFixed(1) + '</span>' +
+        '<span>' + site.region + '</span>';
+      kop.appendChild(md);
+    }
+    rij.appendChild(kop);
+
+    var sq = el('div', 'olig-seq');
+    if (scaf) {
+      var a = el('span', 'deel'), b2 = el('span', 'deel');
+      a.style.background = 'var(--panel-2)';
+      a.textContent = scaf;
+      b2.style.background = 'var(--c-cr-bg)';
+      b2.textContent = site.spacer_rna;
+      sq.appendChild(a);
+      sq.appendChild(b2);
+    } else {
+      sq.textContent = site.spacer_rna;
+    }
+    rij.appendChild(sq);
+
+    if (scaf) {
+      var dl = el('div', 'olig-parts');
+      var r1 = el('div');
+      r1.innerHTML = '<span class="pnm"><span class="chip" ' +
+        'style="background:var(--fg-dim)"></span>scaffold</span>' +
+        '<span>' + scaf.length + ' nt</span><span>5&#39; van de spacer</span>';
+      dl.appendChild(r1);
+      var r2 = el('div');
+      r2.innerHTML = '<span class="pnm"><span class="chip" ' +
+        'style="background:var(--c-cr)"></span>spacer</span>' +
+        '<span>' + (off(site.start) + 1) + '&ndash;' + off(site.end) + '</span>' +
+        '<span>' + site.strand + '</span>' +
+        '<span>' + site.spacer_rna.length + ' nt</span>' +
+        '<span>GC ' + site.gc.toFixed(1) + '</span>' +
+        '<span>' + site.region + '</span>';
+      dl.appendChild(r2);
+      rij.appendChild(dl);
+    }
+
+    var btn = el('div', 'btnrow');
+    btn.style.marginTop = '6px';
+    var cb = el('button', 'mini', scaf ? 'copy volledig crRNA' : 'copy spacer');
+    cb.type = 'button';
+    cb.addEventListener('click', function () { copy(vol, cb); });
+    btn.appendChild(cb);
+    rij.appendChild(btn);
+
+    if (site.conflict) {
+      rij.appendChild(el('div', 'cr-note conflict',
+        'Let op: dit crRNA overlapt de ' + site.conflict +
+        '-primer, die je daarom niet bestelt.'));
+    }
   }
 
   function pickedSite(s, idx) {
