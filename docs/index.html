@@ -776,7 +776,7 @@ details.cat > ul { margin: 0 0 8px; }
     <div style="min-width:0">
       <div class="notes" id="notes"></div>
       <div class="factbar" id="facts" hidden></div>
-      <div id="results"><div class="panel"><div class="empty">Nog geen resultaten.</div></div></div>
+      <div id="results"><div class="panel"><div class="empty">Plak een target van minstens ~250 nt in het veld <b>Sequentie</b> en klik op <b>Ontwerp primers</b>.<br>Of klik op <b>Voorbeeld laden</b> om het met een synthetisch testfragment te zien werken.</div></div></div>
 
       <footer class="foot">
         <p class="foot-intro">Wat deze tool wel en niet doet, per onderwerp. Elk kopje klapt open.</p>
@@ -2353,9 +2353,10 @@ details.cat > ul { margin: 0 0 8px; }
   updateEnzNote();
   updateTmHint();
   updateScaffoldLen();
-  $('seq').value = '>demo_target synthetisch testfragment 700 bp\n' + DEMO;
-  state.isDemo = true;
+  /* Geen demo bij het openen: een pagina die al vol staat met een synthetisch
+     testfragment laat mensen denken dat het hun eigen target is. De demo komt
+     alleen via de knop. */
+  state.isDemo = false;
   updateMeta();
-  run();
 })();
 </script>
