@@ -788,7 +788,7 @@ details.cat > ul { margin: 0 0 8px; }
             <ul>
               <li>Nearest-neighbour met de SantaLucia (1998) unified parameters en entropie-gebaseerde zoutcorrectie; gelijk aan Biopython <span class="mono">Tm_NN</span> tot &lt; 0,01 &deg;C bij dezelfde condities.</li>
               <li>Mg&sup2;&#8314; via [Na&#8314;]eq = [Na&#8314;] + 120&middot;&radic;([Mg&sup2;&#8314;]&minus;[dNTP]). De Tm-vensters zijn geijkt bij 250 nM, 50 mM Na&#8314; en geen Mg&sup2;&#8314;, en schuiven mee als je die condities verandert &mdash; met 8 mM Mg&sup2;&#8314; ruim 10 &deg;C. Zo komen er dezelfde primers uit en horen de getoonde Tm's bij de reactie.</li>
-              <li>Een lagere reactietemperatuur verruimt het venster alleen naar beneden en laat de voorkeur op primers van normale lengte staan: de eis is dat primers annealen bij de reactie, niet dat ze er precies op smelten. Boven 65 &deg;C schuift het hele venster wel mee.</li>
+              <li>Een lagere reactietemperatuur verruimt het venster alleen naar beneden en laat de voorkeur op primers van normale lengte staan: de eis is dat primers annealen bij de reactie, niet dat ze er precies op smelten. Boven 65 &deg;C schuift het hele venster wel mee. Praktisch gevolg: onder 65 &deg;C verandert de gekozen set niet &mdash; de verruiming levert alleen extra, lager gerangschikte kandidaten op.</li>
             </ul>
             <p class="doetniet">Niet</p>
             <ul>
@@ -1172,6 +1172,9 @@ details.cat > ul { margin: 0 0 8px; }
     }
     if (temp < 60) {
       notes.push({ kind: 'warn', text: '<strong>' + temp + ' &deg;C ligt onder het geijkte bereik.</strong> De criteria zijn geijkt op 41 gepubliceerde sets die vrijwel allemaal bij 60 tot 65 &deg;C draaien; van de sets waarvan we de temperatuur konden achterhalen zit er &eacute;&eacute;n onder de 60. Onder de 60 &deg;C wordt het venster alleen naar beneden verruimd, zodat er bij een lastig target nog iets te vinden valt, maar de keuze blijft op primers van normale lengte sturen. Beoordeel de uitkomst extra kritisch.' });
+    }
+    if (temp < 65) {
+      notes.push({ kind: 'info', text: 'Bij <strong>' + temp + ' &deg;C</strong> komt hetzelfde ontwerp uit de zoeker als bij 65 &deg;C, en dat is bedoeld. Afkoelen verruimt het Tm-venster alleen naar beneden; de voorkeur blijft op primers van normale lengte staan, omdat gepubliceerde assays die bij 56 tot 60 &deg;C draaien dezelfde primerlengte (mediaan 19 nt) en Tm (mediaan 56,6 &deg;C) gebruiken als de assays bij 63 tot 65 &deg;C. Een primer met een Tm boven de reactietemperatuur anneal&nbsp;t daar prima, dus deze set is geschikt voor ' + temp + ' &deg;C. Wat w&eacute;l verandert: bij een lagere temperatuur bindt alles steviger, ook mismatches en primerdimeren, dus je marge voor specificiteit is kleiner. De dG-waarden in de tabel zijn dG<sub>37</sub> en schuiven niet mee met de reactietemperatuur. Boven 65 &deg;C schuift het hele venster w&eacute;l mee en verandert de uitkomst dus ook.' });
     }
     if (num('mg', 0) > 0) {
       var dmg = E.saltShift((function () {

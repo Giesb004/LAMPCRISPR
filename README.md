@@ -197,6 +197,26 @@ is door korter of AT-rijker te worden — en de strafterm stuurde op het nieuwe
 venstermidden en trok dus actief naar de zwakste primers. Nu levert 55, 58, 62
 en 65 °C op hetzelfde target dezelfde set op.
 
+**Is die set dan ook geschikt voor 58 °C?** Voor het annealen wel: elke primer
+heeft daar een Tm boven de reactietemperatuur, dus hij bindt eerder steviger
+dan zwakker. Twee dingen worden wél ongunstiger bij afkoelen, en die controleert
+de tool niet temperatuur-afhankelijk:
+
+* Mismatches worden stabieler, dus de marge voor specificiteit krimpt. Wie bij
+  een lagere temperatuur draait, doet er goed aan de primers extra tegen
+  achtergrond-DNA te controleren.
+* Primerdimeren en haarspelden worden stabieler. Alle dG-waarden in de tool zijn
+  dG<sub>37</sub> (één vaste referentie, zoals gangbaar is) en schuiven niet mee
+  met de reactietemperatuur, dus de drempels `--dg-end` en de dimeerstraf zijn
+  bij 58 °C relatief milder dan bij 65 °C.
+
+Daarbij komt dat de verruiming naar beneden in de praktijk nooit wordt
+aangesproken: de zoeker houdt maximaal `max_sets` (1500) kandidaten over, en op
+het demotarget is de laagste F1c-Tm die het tot die lijst haalt 58,5 °C — bij
+55, 58, 60 én 65 °C dezelfde. De verruiming is dus een uitweg voor lastige
+targets waar er anders niets te vinden valt, geen mechanisme dat de keuze
+verschuift.
+
 ```bash
 python3 -m lampcrispr target.fasta --enzyme aapcas12b --reaction-temp 60
 ```

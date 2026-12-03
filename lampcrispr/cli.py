@@ -167,6 +167,17 @@ def main(argv: list[str] | None = None) -> int:
                   f"de reactie staat op {temp:.0f} C. Verlaag de temperatuur "
                   f"voor een one-pot reactie.", file=sys.stderr)
 
+    if temp < 65.0:
+        # Zie windows_for_temp: afkoelen verruimt het venster alleen naar
+        # beneden en het optimum blijft op de 65 C-waarde, dus de gekozen set
+        # verandert niet. Dat is bedoeld - primers met een Tm boven de
+        # reactietemperatuur annealen daar prima, en gepubliceerde assays bij
+        # 56-60 C gebruiken dezelfde primerlengte en Tm als die bij 63-65 C.
+        print(f"let op: bij {temp:.0f} C komt hetzelfde ontwerp uit de zoeker "
+              f"als bij 65 C. De set is geschikt voor {temp:.0f} C, maar bij "
+              f"een lagere temperatuur bindt alles steviger - ook mismatches "
+              f"en primerdimeren.", file=sys.stderr)
+
     exit_code = 0
     for name, seq, waarschuwingen in records:
         for w in waarschuwingen:
