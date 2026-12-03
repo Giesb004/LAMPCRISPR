@@ -400,12 +400,12 @@ fieldset legend { padding: 0; font-size: 12.5px; font-weight: 600; color: var(--
 .olig-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 9px; }
 .olig-head .nm { font-family: var(--mono); font-weight: 600; font-size: 12.5px; }
 .olig-head .nt { font-family: var(--mono); font-size: 11px; color: var(--fg-dim); }
+/* De maten staan naast de naam, niet eronder: dat scheelt een regel per
+   oligo. Past het niet, dan wikkelt flex ze vanzelf om. */
 .olig-head .meta {
   display: flex;
   flex-wrap: wrap;
-  flex-basis: 100%;
   gap: 1px 9px;
-  margin-top: 1px;
   font-family: var(--mono);
   font-size: 11px;
   color: var(--fg-dim);
@@ -475,8 +475,7 @@ fieldset legend { padding: 0; font-size: 12.5px; font-weight: 600; color: var(--
 }
 .loccap { font-family: var(--mono); font-size: 10px; color: var(--fg-dim); margin-bottom: 10px; font-variant-numeric: tabular-nums; }
 .seqview .b { border-radius: 1px; }
-.legend { display: flex; flex-wrap: wrap; gap: 4px 13px; margin-top: 9px; font-family: var(--mono); font-size: 10.5px; color: var(--fg-dim); }
-.legend span.k { display: inline-flex; align-items: center; gap: 5px; }
+.seqtoggle { margin-top: 8px; }
 
 /* ---- crRNA ---- */
 .cr-list { display: grid; gap: 7px; }
@@ -912,7 +911,8 @@ details.cat > ul { margin: 0 0 8px; }
   var LABELS = { F1: 'F1c', B1: 'B1c' };
   function label(name) { return LABELS[name] || name; }
 
-  var state = { res: null, offset: 0, name: 'target', pick: {}, isDemo: true, crSt: null };
+  var state = { res: null, offset: 0, name: 'target', pick: {}, isDemo: true,
+                crSt: null, seqFull: {} };
 
   // ---------------- invoerhulpjes ----------------
   function pair(id, cast) {
@@ -1228,6 +1228,18 @@ details.cat > ul { margin: 0 0 8px; }
   }
   var off = function (x) { return x + state.offset; };
 
+  /* Een (i)-knop die hoort bij een .infotext met dit id. De gedeelde handler
+     onderaan vangt de klik, ook voor knoppen die hier pas worden gemaakt. */
+  function infoKnop(doelId) {
+    var b = el('button', 'infobtn', 'i');
+    b.type = 'button';
+    b.title = 'uitleg';
+    b.setAttribute('data-info', doelId);
+    b.setAttribute('aria-expanded', 'false');
+    b.setAttribute('aria-controls', doelId);
+    return b;
+  }
+
   /* Zet een discreet teken achter een maat die buiten de gepubliceerde
    * praktijk valt. Geen waarschuwing: afwijken kan prima, maar je moet het
    * wel kunnen zien. */
@@ -1428,12 +1440,22 @@ details.cat > ul { margin: 0 0 8px; }
     // ---- kaart ----
     sec = el('div', 'section');
     var kaartSec = sec;
-    sec.appendChild(el('div', 'eyebrow', 'Kaart en sequentie'));
+    var kop = el('div', 'eyebrow', 'Kaart en sequentie');
+    kop.appendChild(infoKnop('leesw-' + idx));
+    sec.appendChild(kop);
+    var lees = el('div', 'infotext');
+    lees.id = 'leesw-' + idx;
+    lees.hidden = true;
+    lees.innerHTML = '+ streng 5&#39;&rarr;3&#39; boven, &minus; streng ' +
+      '3&#39;&rarr;5&#39; eronder. Namen boven de sequentie zijn forward ' +
+      '(&rarr;), eronder reverse (&larr;); de pijlpunt staat aan het ' +
+      '3&#39;-eind. De kleuren zijn dezelfde als in de kaart erboven. ' +
+      'Gedimde basen liggen buiten het F3&ndash;B3 amplicon.';
+    sec.appendChild(lees);
     sec.appendChild(buildTrack(s, idx));
     var sv = el('div');
     sv.id = 'sv-' + idx;
     sec.appendChild(sv);
-    sec.appendChild(legend());
     card.appendChild(sec);
 
     // ---- crRNA ----
@@ -1868,11 +1890,18 @@ details.cat > ul { margin: 0 0 8px; }
     var seq = state.seq;
     var site = pickedSite(s, idx);
 
-    var lo = 0, hi = seq.length, clipped = false;
-    if (seq.length > MAX_FULL) {           // anders wordt het onwerkbaar groot
-      lo = Math.max(0, s.amplicon[0] - 300);
-      hi = Math.min(seq.length, s.amplicon[1] + 300);
-      clipped = true;
+    /* Standaard alleen het F3-B3 amplicon: dat is de set zelf. De rest van
+       het fragment staat een klik verderop, en de locator-balk boven de kaart
+       laat intussen zien waar het amplicon in het geheel ligt. */
+    var volledig = !!state.seqFull[idx];
+    var lo = s.amplicon[0], hi = s.amplicon[1], clipped = false;
+    if (volledig) {
+      lo = 0; hi = seq.length;
+      if (seq.length > MAX_FULL) {         // anders wordt het onwerkbaar groot
+        lo = Math.max(0, s.amplicon[0] - 300);
+        hi = Math.min(seq.length, s.amplicon[1] + 300);
+        clipped = true;
+      }
     }
 
     var view = el('div', 'seqview');
@@ -1896,33 +1925,20 @@ details.cat > ul { margin: 0 0 8px; }
         ' nt. Hier staat het amplicon met 300 nt aan weerszijden; de rest is ' +
         'weggelaten om de pagina werkbaar te houden.'));
     }
-  }
 
-  function legend() {
-    var L = el('div', 'legend');
-    // in de volgorde waarin ze langs de sequentie liggen
-    var items = [
-      ['f3', 'F3'], ['f2', 'F2'], ['lf', 'LF'], ['f1', 'F1c'],
-      ['b1', 'B1c'], ['lb', 'LB'], ['b2', 'B2'], ['b3', 'B3'],
-      ['cr', 'crRNA-target']
-    ];
-    items.forEach(function (it) {
-      var k = el('span', 'k');
-      var c = el('span', 'chip');
-      c.style.background = 'var(--c-' + it[0] + '-bg)';
-      c.style.boxShadow = 'inset 0 -2px 0 0 var(--c-' + it[0] + '), ' +
-        'inset 0 0 0 1px var(--c-' + it[0] + ')';
-      k.appendChild(c);
-      k.appendChild(document.createTextNode(it[1]));
-      L.appendChild(k);
-    });
-    var note = el('span', 'k');
-    note.textContent = "+ streng 5'\u21923' boven, \u2212 streng 3'\u21925' eronder" +
-      ' \u00b7 namen boven de sequentie zijn forward (\u2192), eronder reverse' +
-      ' (\u2190); de pijlpunt staat aan het 3\'-eind' +
-      ' \u00b7 gedimde basen liggen buiten het F3\u2013B3 amplicon';
-    L.appendChild(note);
-    return L;
+    if (seq.length > hi - lo || volledig) {
+      var knop = el('button', 'mini seqtoggle');
+      knop.type = 'button';
+      knop.textContent = volledig
+        ? '\u25b4 alleen de set tonen (' + (s.amplicon[1] - s.amplicon[0]) + ' nt)'
+        : '\u25be hele fragment tonen (' + seq.length + ' nt)';
+      knop.setAttribute('aria-expanded', volledig ? 'true' : 'false');
+      knop.addEventListener('click', function () {
+        state.seqFull[idx] = !volledig;
+        drawSeq(s, idx);
+      });
+      holder.appendChild(knop);
+    }
   }
 
   // ---------------- export ----------------
