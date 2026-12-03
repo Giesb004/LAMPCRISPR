@@ -683,11 +683,16 @@ details.cat > ul { margin: 0 0 8px; }
             <label><input type="radio" name="place" value="loop-replace">
               <span>In een loop, primer vervalt <span class="hint">&mdash; kortste amplicon</span><button type="button" class="infobtn" data-info="uitleg-replace" aria-expanded="false" aria-controls="uitleg-replace" title="uitleg">i</button></span></label>
             <div class="infotext" id="uitleg-replace" hidden>Het crRNA ligt over LF of LB heen, dus die ene loop-primer laat je weg. De core hoeft niet te groeien, wat het kortste amplicon oplevert &mdash; en korter amplificeert sneller. De prijs: je levert een loop-primer in, en het crRNA ligt naast de plek waar FIP of BIP elke ronde opnieuw aanhecht.</div>
-            <label><input type="radio" name="place" value="loop-keep">
-              <span>In een loop, primers behouden <span class="hint">&mdash; grootste amplicon</span><button type="button" class="infobtn" data-info="uitleg-keep" aria-expanded="false" aria-controls="uitleg-keep" title="uitleg">i</button></span></label>
-            <div class="infotext" id="uitleg-keep" hidden>De loop wordt opgerekt tot ongeveer 50 nt zodat crRNA en loop-primer er naast elkaar in passen zonder overlap. LF en LB blijven allebei staan. De prijs: de F2&ndash;F1c afstand loopt op tot ~95 nt op onze meetlat, oftewel ruim 70 nt van 5'-eind tot 5'-eind &mdash; boven de 40&ndash;60 nt van de literatuur. Het amplicon wordt daarmee het langst van de drie.</div>
           </div>
         </fieldset>
+
+        <div class="row">
+          <div>
+            <label for="minsites">Minimaal aantal crRNA-opties per set<button type="button" class="infobtn" data-info="uitleg-minsites" aria-expanded="false" aria-controls="uitleg-minsites" title="uitleg">i</button></label>
+            <input type="number" id="minsites" value="1" min="1" max="8" step="1" style="max-width:110px">
+          </div>
+        </div>
+        <div class="infotext" id="uitleg-minsites" hidden>Een set met maar &eacute;&eacute;n bruikbare crRNA-plek is kwetsbaar: werkt dat ene crRNA nat niet, dan kun je de hele set weggooien. Zet dit hoger en de zoeker kiest sets waar meer PAM-posities in passen. Bij de core-plaatsing groeit de core daarvoor zo nodig, maar alleen zoveel als nodig is &mdash; sets die het aantal al halen blijven zo kort als ze zijn. De prijs is dus een langer amplicon: op vijf testtargets gaat de core bij een eis van 3 van 25&ndash;32 nt naar 25&ndash;47 nt. Lukt het gevraagde aantal nergens, dan zakt het programma terug en meldt dat.</div>
 
         </div>
 
@@ -831,6 +836,8 @@ details.cat > ul { margin: 0 0 8px; }
             <ul>
               <li>Afstands- en Tm-criteria volgen de Primer Explorer-conventies; het F2&ndash;F1c venster is geijkt op 41 gepubliceerde sets.</li>
               <li><strong>Twee meetlatten.</strong> De literatuurnorm van 40&ndash;60 nt is gemeten van 5'-eind tot 5'-eind; wij rekenen intern tot het verre eind van F1c, en dan is hetzelfde criterium 55&ndash;90 nt. Per set staan beide getallen, met een driehoekje zodra een maat buiten de gepubliceerde praktijk valt.</li>
+              <li><strong>Twee plekken voor het crRNA, niet drie.</strong> In de core, of in een loop over de loop-primer heen. Een derde optie &mdash; naast de loop-primer, met beide primers behouden &mdash; is vervallen: om ze naast elkaar te laten passen liep de loop op tot 75&ndash;83 nt van 5'-eind tot 5'-eind, tegen de 40&ndash;60 nt van Eiken en een p95 van 60 in 41 gepubliceerde sets, en ze gaf daarbij de minste crRNA-plekken van de drie.</li>
+              <li><strong>Je kunt reserve-crRNA&#39;s eisen.</strong> Met <em>Minimaal aantal crRNA-opties per set</em> vallen sets af die er te weinig hebben, zodat je niet met &eacute;&eacute;n kandidaat achterblijft als die nat niet werkt. De core groeit daarvoor zo nodig, maar alleen waar het nodig is. Lukt het gevraagde aantal nergens, dan zakt het programma terug en meldt dat.</li>
               <li><strong>De core blijft onder de 32 nt.</strong> Dat is de gepubliceerde bovengrens: over 41 sets is de core tussen F1c en B1c mediaan 8 nt, p95 28, maximaal 32, en 28 van de 41 zitten op &le; 10 nt. Elk nt boven de 32 kost 0,15 strafpunt; daarbinnen stuurt het programma niet, zodat er crRNA-plekken overblijven om uit te kiezen. Elke nt core telt daar bovenop mee in het amplicon (0,01/nt), dus korter wint nog steeds, maar zacht.</li>
             </ul>
             <p class="doetniet">Niet</p>
@@ -966,6 +973,7 @@ details.cat > ul { margin: 0 0 8px; }
     var g = pair('crgc', parseFloat);
     if (g) st.gc = g;
     st.scaffold = cleanScaffold() || null;
+    st.min_sites = Math.max(1, int('minsites', 1));
     return st;
   }
 
@@ -1201,9 +1209,6 @@ details.cat > ul { margin: 0 0 8px; }
       criteriaVernieuwd = false;
     }
     facts.push(data.ms + ' ms');
-    if (state.placement === 'loop-keep' && st2.f2_to_f1[1] > 70) {
-      notes.push({ kind: 'warn', text: '<strong>De loop is fors opgerekt.</strong> Om crRNA en loop-primer naast elkaar te laten passen loopt de F2&ndash;F1c afstand op tot ' + st2.f2_to_f1[1] + ' nt op onze meetlat, oftewel ongeveer ' + (st2.f2_to_f1[1] - 25) + ' nt van 5&#39;-eind tot 5&#39;-eind, boven de 40&ndash;60 nt van de literatuur. Dat geeft een grotere dumbbell-lus en kan de LAMP vertragen. Werkt het niet, probeer dan de optie waarbij je een loop-primer laat vallen.' });
-    }
     showNotes(notes, facts);
 
     var box = $('results');
@@ -1990,7 +1995,7 @@ details.cat > ul { margin: 0 0 8px; }
    * andere standaardwaarden heeft: anders blijft een browser rekenen met
    * grenzen van voor een herijking, zonder dat iemand dat ziet. */
   var KEUZE_FIELDS = ['from', 'to', 'reactemp', 'enzyme', 'pam', 'pamside',
-    'crgc', 'spmin', 'spmax', 'scaffold', 'top', 'relax'];
+    'crgc', 'spmin', 'spmax', 'scaffold', 'minsites', 'top', 'relax'];
   var CRITERIA_FIELDS = ['tmouter', 'tmmid', 'tminner', 'tmloop', 'gc',
     'lenouter', 'lenmid', 'leninner', 'lenloop', 'dgend', 'dgend5', 'f2f1', 'gapf3',
     'amp', 'core', 'maxf3b3', 'na', 'mg', 'dntp', 'dnac'];
@@ -2044,6 +2049,7 @@ details.cat > ul { margin: 0 0 8px; }
     applyEnzyme();
     put('top', 3);
     fillDefaults();
+    put('minsites', 1);
     put('relax', '1'); put('from', ''); put('to', ''); put('reactemp', 65);
     document.querySelector('input[name="place"][value="core"]').checked = true;
     applyConditions();

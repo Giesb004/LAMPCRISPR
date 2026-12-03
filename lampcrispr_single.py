@@ -1098,6 +1098,14 @@ class CrisprSettings:
                                       # de seed
     scaffold_pair_penalty: float = 0.6   # per nt daarboven
 
+    # Hoeveel bruikbare crRNA-plekken een set minstens moet opleveren. Een set
+    # met maar een plek is kwetsbaar: werkt dat ene crRNA nat niet, dan is de
+    # hele set onbruikbaar. Hoger zetten laat de zoeker sets kiezen waar meer
+    # PAM-posities in passen - bij een core-plaatsing groeit de core daarvoor
+    # zo nodig. Haalbaar is het niet altijd; de pipeline zakt dan terug en
+    # meldt dat.
+    min_sites: int = 1
+
     @classmethod
     def for_enzyme(cls, name: str) -> "CrisprSettings":
         key = name.lower()
@@ -1269,14 +1277,12 @@ def _score(s: Site, st: CrisprSettings) -> float:
 
 def annotate_for_lampset(seq: str, lamp_set, st: CrisprSettings | None = None,
                          allow_loops: bool = True,
-                         allow_core: bool = True,
-                         keep_loops: bool = False) -> list[Site]:
+                         allow_core: bool = True) -> list[Site]:
     """Zoek crRNA-plekken in een LAMP-amplicon, gesorteerd op bruikbaarheid.
 
     allow_core / allow_loops bepalen welke regio's meedoen. Een plek in een
     loop-regio botst alleen echt met de loop-primer als ze elkaar overlappen;
-    ligt het crRNA ernaast, dan kunnen beide. Met keep_loops=True vallen de
-    overlappende plekken af, zodat LF en LB gegarandeerd blijven staan.
+    ligt het crRNA ernaast, dan kunnen beide en blijft de primer staan.
     """
     st = st or CrisprSettings()
     results: list[Site] = []
@@ -1309,8 +1315,6 @@ def annotate_for_lampset(seq: str, lamp_set, st: CrisprSettings | None = None,
                 s.conflict = ""
                 s.note = f"{s.region}-regio; er is geen {naam}-primer"
             elif s.start < prim.end and prim.start < s.end:
-                if keep_loops:
-                    continue            # zou de loop-primer kosten
                 s.conflict = naam
                 s.score -= 1.0
                 s.note = f"overlapt de {naam}-primer; die moet je weglaten"
@@ -1386,10 +1390,14 @@ PLACEMENTS = {
     "loop-replace": "crRNA in een loop-regio, over de loop-primer heen. Die "
                     "ene primer laat je weg; de core hoeft niet te groeien, "
                     "dus dit geeft het kortste amplicon.",
-    "loop-keep": "crRNA in een loop-regio naast de loop-primer. De loop wordt "
-                 "daarvoor groter gemaakt, maar LF en LB blijven allebei "
-                 "staan.",
 }
+
+# Vervallen: "loop-keep", crRNA naast de loop-primer met beide primers erin.
+# Om ze naast elkaar te laten passen moest de loop naar 75-83 nt van 5'-eind
+# tot 5'-eind, ruim boven de 40-60 nt van Eiken en boven de p95 van 60 in 41
+# gepubliceerde sets. Het leverde daarbij de minste crRNA-plekken van de drie
+# (mediaan 2 tegen 3 voor core en 6 voor loop-replace), dus de optie werd op
+# beide punten verslagen door de andere twee.
 
 
 def run(seq: str, lamp_st: LampSettings | None = None,
@@ -1417,13 +1425,24 @@ def run_with_notes(seq: str, lamp_st: LampSettings | None = None,
     cr_st = cr_st or CrisprSettings()
     stages = RELAX_STAGES if auto_relax else RELAX_STAGES[:1]
     notes: list[str] = []
+    wens = max(1, cr_st.min_sites)
     for label, over in stages:
         st = _apply_stage(base, over) if over else base
-        sets = _run_once(seq, st, cr_st, top, require_crrna, placement)
-        if sets:
-            if over:
-                notes.append(f"eisen verruimd om iets te vinden: {label}")
-            return sets, notes
+        sets, gehaald = _run_once(seq, st, cr_st, top, require_crrna, placement)
+        if not sets:
+            continue
+        if over:
+            notes.append(f"eisen verruimd om iets te vinden: {label}")
+        # Binnen een stap zakt _run_once zelf terug op het hoogste aantal
+        # crRNA-plekken dat haalbaar is. Minder keuze inleveren is een kleinere
+        # concessie dan de Tm- en GC-vensters loslaten, dus dat gaat voor de
+        # volgende verruimingsstap.
+        if require_crrna and gehaald < wens:
+            notes.append(
+                f"niet meer dan {gehaald} crRNA-"
+                f"{'plek' if gehaald == 1 else 'plekken'} haalbaar per set, "
+                f"terwijl er {wens} gevraagd waren")
+        return sets, notes
     return [], notes
 
 
@@ -1445,13 +1464,10 @@ def constrain(lamp_st: LampSettings, cr_st: CrisprSettings,
         return lamp_st
 
     # Loop-plaatsing: een van beide loop-regio's moet groot genoeg zijn.
-    # Bij loop-keep moeten de loop-primer en het crRNA er naast elkaar in,
-    # dus is de langste loop-primer de maat, niet de kortste.
-    # In een lus is er geen steel-nadeel, dus daar blijft de langste spacer
-    # de maat: de ruimte moet het grootst mogelijke crRNA kunnen herbergen.
-    need_lus = len(cr_st.pam) + cr_st.spacer_len[1] + 2
-    room = (need_lus if placement == "loop-replace"
-            else lamp_st.len_loop[1] + need_lus + 2)
+    # Het crRNA komt over de loop-primer heen, dus alleen het crRNA zelf
+    # hoeft te passen. De langste spacer is hier de maat: de ruimte moet het
+    # grootst mogelijke crRNA kunnen herbergen.
+    room = len(cr_st.pam) + cr_st.spacer_len[1] + 2
     lamp_st = replace(lamp_st, loop_room_any=max(lamp_st.loop_room_any, room))
     # De F2-F1c afstand omvat beide primers plus die loop-ruimte, dus het
     # Primer Explorer-venster moet mee omhoog; reken met de langste primers,
@@ -1494,18 +1510,25 @@ def check_duplexes(s: LampSet, st: LampSettings) -> dict:
 
 
 def _run_once(seq: str, lamp_st: LampSettings, cr_st: CrisprSettings, top: int,
-              require_crrna: bool, placement: str) -> list[LampSet]:
+              require_crrna: bool,
+              placement: str) -> tuple[list[LampSet], int]:
+    """Ontwerp en rangschik sets; geef ook het gehaalde aantal crRNA-plekken.
+
+    De eis uit `min_sites` wordt na het scoren toegepast, niet tijdens: zo
+    hoeft de hele zoektocht niet opnieuw te draaien als het gevraagde aantal
+    niet haalbaar is. Blijkt dat zo, dan zakt hij hier terug naar het hoogste
+    aantal dat wel ergens gehaald wordt, en meldt de aanroeper dat.
+    """
     lamp_st = constrain(lamp_st, cr_st, placement)
     allow_core = placement == "core"
     allow_loops = placement != "core"
-    keep_loops = placement == "loop-keep"
 
     sets = design(seq, lamp_st)
 
     scored: list[tuple[float, LampSet]] = []
     for s in sets:
         sites = annotate_for_lampset(seq, s, cr_st, allow_loops,
-                                        allow_core, keep_loops)
+                                        allow_core)
         s.crispr = sites
         s.crispr_best = sites[0] if sites else None
         if require_crrna and not sites:
@@ -1531,6 +1554,14 @@ def _run_once(seq: str, lamp_st: LampSettings, cr_st: CrisprSettings, top: int,
             pen += 10.0
         scored.append((round(pen, 3), s))
 
+    # Pas nu de eis op het aantal crRNA-plekken, en zak terug naar het
+    # hoogste aantal dat ergens haalbaar is.
+    gehaald = max(1, cr_st.min_sites)
+    if require_crrna and scored:
+        beschikbaar = max(len(s.crispr) for _, s in scored)
+        gehaald = min(gehaald, beschikbaar)
+        scored = [(p, s) for p, s in scored if len(s.crispr) >= gehaald]
+
     scored.sort(key=lambda t: t[0])
     for pen, s in scored:
         s.penalty = pen
@@ -1550,7 +1581,7 @@ def _run_once(seq: str, lamp_st: LampSettings, cr_st: CrisprSettings, top: int,
         s.penalty = round(s.penalty + straf, 3)
         uit.append(s)
     uit.sort(key=lambda x: x.penalty)
-    return uit[:top]
+    return uit[:top], gehaald
 
 
 # ======================================================================
@@ -1728,12 +1759,15 @@ def build_parser() -> argparse.ArgumentParser:
                    help="crRNA repeat/handle (RNA) die voor de spacer wordt "
                         "gezet; 'none' om niets te tonen")
     g.add_argument("--placement", default="core",
-                   choices=["core", "loop-replace", "loop-keep"],
+                   choices=["core", "loop-replace"],
                    help="waar het crRNA komt: core (core wordt vergroot, "
-                        "LF en LB blijven), loop-replace (in een loop-regio "
+                        "LF en LB blijven) of loop-replace (in een loop-regio "
                         "over de loop-primer heen, die vervalt; kortste "
-                        "amplicon) of loop-keep (loop wordt vergroot zodat "
-                        "beide erin passen; grootste amplicon)")
+                        "amplicon)")
+    g.add_argument("--min-sites", type=int, default=1, metavar="N",
+                   help="eis minstens N bruikbare crRNA-plekken per set, "
+                        "zodat je een reserve hebt als er een nat niet werkt; "
+                        "de core groeit daarvoor zo nodig (standaard 1)")
     g.add_argument("--allow-no-crrna", action="store_true",
                    help="ook sets tonen zonder crRNA-plek")
 
@@ -1815,6 +1849,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.scaffold:
         cr_st.scaffold = None if args.scaffold.lower() == "none" else \
             args.scaffold.upper().replace("T", "U")
+    cr_st.min_sites = max(1, args.min_sites)
 
     # LAMP-instellingen
     lamp_st = LampSettings()

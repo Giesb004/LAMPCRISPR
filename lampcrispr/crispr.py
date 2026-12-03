@@ -181,6 +181,14 @@ class Settings:
                                       # de seed
     scaffold_pair_penalty: float = 0.6   # per nt daarboven
 
+    # Hoeveel bruikbare crRNA-plekken een set minstens moet opleveren. Een set
+    # met maar een plek is kwetsbaar: werkt dat ene crRNA nat niet, dan is de
+    # hele set onbruikbaar. Hoger zetten laat de zoeker sets kiezen waar meer
+    # PAM-posities in passen - bij een core-plaatsing groeit de core daarvoor
+    # zo nodig. Haalbaar is het niet altijd; de pipeline zakt dan terug en
+    # meldt dat.
+    min_sites: int = 1
+
     @classmethod
     def for_enzyme(cls, name: str) -> "Settings":
         key = name.lower()
@@ -352,14 +360,12 @@ def _score(s: Site, st: Settings) -> float:
 
 def annotate_for_lampset(seq: str, lamp_set, st: Settings | None = None,
                          allow_loops: bool = True,
-                         allow_core: bool = True,
-                         keep_loops: bool = False) -> list[Site]:
+                         allow_core: bool = True) -> list[Site]:
     """Zoek crRNA-plekken in een LAMP-amplicon, gesorteerd op bruikbaarheid.
 
     allow_core / allow_loops bepalen welke regio's meedoen. Een plek in een
     loop-regio botst alleen echt met de loop-primer als ze elkaar overlappen;
-    ligt het crRNA ernaast, dan kunnen beide. Met keep_loops=True vallen de
-    overlappende plekken af, zodat LF en LB gegarandeerd blijven staan.
+    ligt het crRNA ernaast, dan kunnen beide en blijft de primer staan.
     """
     st = st or Settings()
     results: list[Site] = []
@@ -392,8 +398,6 @@ def annotate_for_lampset(seq: str, lamp_set, st: Settings | None = None,
                 s.conflict = ""
                 s.note = f"{s.region}-regio; er is geen {naam}-primer"
             elif s.start < prim.end and prim.start < s.end:
-                if keep_loops:
-                    continue            # zou de loop-primer kosten
                 s.conflict = naam
                 s.score -= 1.0
                 s.note = f"overlapt de {naam}-primer; die moet je weglaten"

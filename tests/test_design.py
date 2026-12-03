@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import os
 import random
+
+import pytest
 from dataclasses import replace
 import sys
 
@@ -28,8 +30,6 @@ SEQ = make_seq()
 SETS = run(SEQ, LampSettings(), cr.Settings(), top=5)
 SETS_REPLACE = run(SEQ, LampSettings(), cr.Settings(), top=3,
                    placement="loop-replace")
-SETS_KEEP = run(SEQ, LampSettings(), cr.Settings(), top=3,
-                placement="loop-keep")
 
 
 def test_er_zijn_sets():
@@ -143,7 +143,7 @@ def test_core_plaatsing_levert_alleen_core_plekken():
 
 def test_conflict_alleen_bij_echte_overlap():
     """Een crRNA naast de loop-primer kost die primer niet."""
-    for s in SETS_REPLACE + SETS_KEEP:
+    for s in SETS_REPLACE:
         for site in s.crispr:
             assert site.region in ("loopF", "loopB")
             prim = s.lf if site.region == "loopF" else s.lb
@@ -152,15 +152,18 @@ def test_conflict_alleen_bij_echte_overlap():
             assert bool(site.conflict) == overlapt
 
 
-def test_loop_keep_behoudt_de_loop_primers():
-    """Bij loop-keep mag het crRNA nooit over een loop-primer liggen."""
-    for s in SETS_KEEP:
-        for site in s.crispr:
-            prim = s.lf if site.region == "loopF" else s.lb
-            if prim is None:
-                continue
-            assert site.end <= prim.start or site.start >= prim.end
-            assert site.conflict == ""
+def test_loop_keep_bestaat_niet_meer():
+    """De plaatsing die de loop oprekte is vervallen.
+
+    Om crRNA en loop-primer naast elkaar te laten passen liep de loop op tot
+    75-83 nt van 5'-eind tot 5'-eind, ruim boven de 40-60 nt van Eiken en
+    boven de p95 van 60 in 41 gepubliceerde sets, en ze leverde daarbij de
+    minste crRNA-plekken van de drie plaatsingen.
+    """
+    from lampcrispr.pipeline import PLACEMENTS
+    assert set(PLACEMENTS) == {"core", "loop-replace"}
+    with pytest.raises(KeyError):
+        run(SEQ, LampSettings(), cr.Settings(), top=1, placement="loop-keep")
 
 
 def test_cas9_preset_pam_aan_de_3_kant():
@@ -529,6 +532,46 @@ def test_core_straf_bijt_pas_boven_de_gepubliceerde_bovengrens():
     assert len(nu[0].crispr) >= len(vanaf_vloer[0].crispr)
 
 
+def test_min_sites_levert_meer_crrna_opties():
+    """Een set met een enkele crRNA-plek is kwetsbaar; dit vraagt reserve."""
+    from lampcrispr.pipeline import run_with_notes
+    een, _ = run_with_notes(SEQ, LampSettings(),
+                            replace(cr.Settings(), min_sites=1), top=3)
+    drie, notes = run_with_notes(SEQ, LampSettings(),
+                                 replace(cr.Settings(), min_sites=3), top=3)
+    assert een and drie
+    # Of het gevraagde aantal wordt gehaald, of het programma meldt dat niet.
+    gehaald = all(len(s.crispr) >= 3 for s in drie)
+    assert gehaald or any("crRNA" in n for n in notes), notes
+    if gehaald:
+        assert len(drie[0].crispr) >= len(een[0].crispr)
+
+
+def test_min_sites_groeit_de_core_alleen_waar_het_nodig_is():
+    """Haalt een set het aantal al, dan hoeft hij niet langer te worden."""
+    from lampcrispr.pipeline import run_with_notes
+    een, _ = run_with_notes(SEQ, LampSettings(),
+                            replace(cr.Settings(), min_sites=1), top=1)
+    assert een
+    n = len(een[0].crispr)
+    if n < 2:
+        pytest.skip("tophit heeft er maar een; dan valt er niets te toetsen")
+    zelfde, _ = run_with_notes(SEQ, LampSettings(),
+                               replace(cr.Settings(), min_sites=n), top=1)
+    assert zelfde
+    assert (zelfde[0].core[1] - zelfde[0].core[0]
+            == een[0].core[1] - een[0].core[0])
+
+
+def test_min_sites_zakt_terug_en_meldt_dat():
+    """Een onhaalbare wens levert sets op met een melding, niet niets."""
+    from lampcrispr.pipeline import run_with_notes
+    sets, notes = run_with_notes(SEQ, LampSettings(),
+                                 replace(cr.Settings(), min_sites=20), top=3)
+    assert sets, "terugval leverde helemaal niets op"
+    assert any("crRNA" in n and "haalbaar" in n for n in notes), notes
+
+
 def test_core_straf_raakt_lus_plaatsing_niet():
     """In een lus hoeft de core niet te groeien, dus hij blijft vanzelf klein.
 
@@ -538,7 +581,7 @@ def test_core_straf_raakt_lus_plaatsing_niet():
     rekende; die grens is losgelaten omdat de straf zelf is teruggebracht,
     niet omdat de uitkomst tegenviel.
     """
-    for plaatsing in ("loop-replace", "loop-keep"):
+    for plaatsing in ("loop-replace",):
         sets = run(SEQ, LampSettings(), cr.Settings(), top=3,
                    placement=plaatsing)
         assert sets, plaatsing

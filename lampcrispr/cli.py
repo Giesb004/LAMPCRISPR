@@ -36,12 +36,15 @@ def build_parser() -> argparse.ArgumentParser:
                    help="crRNA repeat/handle (RNA) die voor de spacer wordt "
                         "gezet; 'none' om niets te tonen")
     g.add_argument("--placement", default="core",
-                   choices=["core", "loop-replace", "loop-keep"],
+                   choices=["core", "loop-replace"],
                    help="waar het crRNA komt: core (core wordt vergroot, "
-                        "LF en LB blijven), loop-replace (in een loop-regio "
+                        "LF en LB blijven) of loop-replace (in een loop-regio "
                         "over de loop-primer heen, die vervalt; kortste "
-                        "amplicon) of loop-keep (loop wordt vergroot zodat "
-                        "beide erin passen; grootste amplicon)")
+                        "amplicon)")
+    g.add_argument("--min-sites", type=int, default=1, metavar="N",
+                   help="eis minstens N bruikbare crRNA-plekken per set, "
+                        "zodat je een reserve hebt als er een nat niet werkt; "
+                        "de core groeit daarvoor zo nodig (standaard 1)")
     g.add_argument("--allow-no-crrna", action="store_true",
                    help="ook sets tonen zonder crRNA-plek")
 
@@ -123,6 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.scaffold:
         cr_st.scaffold = None if args.scaffold.lower() == "none" else \
             args.scaffold.upper().replace("T", "U")
+    cr_st.min_sites = max(1, args.min_sites)
 
     # LAMP-instellingen
     lamp_st = LampSettings()

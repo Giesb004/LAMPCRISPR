@@ -270,15 +270,19 @@ amplicon** — en korter amplificeert sneller.
 
 Prijs: je verliest de versnelling van die loop-primer.
 
-### `loop-keep`
+### `loop-keep` — vervallen
 
-Het crRNA ligt in een loop-regio *naast* de loop-primer, zonder overlap. De
-loop wordt daarvoor opgerekt tot ongeveer 50 nt, zodat primer en protospacer
-er allebei in passen. **LF en LB blijven allebei staan.**
+Deze derde plaatsing legde het crRNA *naast* de loop-primer in plaats van
+eroverheen, zodat LF en LB allebei konden blijven staan. Daarvoor moest de
+loop worden opgerekt, en gemeten op vijf targets liep de loop die het crRNA
+droeg op tot **75–83 nt van 5'-eind tot 5'-eind**. De norm van Eiken is
+40–60 nt, en in 41 gepubliceerde sets is p95 precies 60. Elke set uit deze
+plaatsing viel er dus buiten.
 
-Prijs: de F2–F1c afstand loopt op tot ~95 nt op onze meetlat, oftewel ruim
-70 nt van 5'-eind tot 5'-eind — boven de 40–60 nt van de literatuur. Dat geeft een grotere dumbbell-lus en het
-**grootste amplicon** van de drie. Het programma waarschuwt hiervoor.
+Daar stond niets tegenover: dezelfde meting gaf `loop-keep` ook de **minste
+crRNA-plekken** van de drie (mediaan 2, tegen 3 voor `core` en 6 voor
+`loop-replace`). Op beide punten verslagen door de andere twee, dus hij is
+eruit.
 
 ### Hoe dat uitpakt
 
@@ -288,7 +292,6 @@ Op het meegeleverde testfragment, met AapCas12b:
 |-----------|-------|-------|------|--------------|
 | `core` | 156–196 bp | 213–264 bp | 25–31 bp | LF en LB bruikbaar |
 | `loop-replace` | **155–167 bp** | **213–246 bp** | 0 bp | één vervalt |
-| `loop-keep` | 166–199 bp | 244–271 bp | 0–25 bp | allebei behouden |
 
 (Vijf getoonde sets per plaatsing. De core-kolom is er bij gekomen omdat de
 core-straf precies daar ingrijpt: zonder die straf stond `core` hier op
@@ -297,6 +300,34 @@ core-straf precies daar ingrijpt: zonder die straf stond `core` hier op
 Een plek in een loop-regio telt alleen als conflict wanneer hij de
 loop-primer daadwerkelijk **overlapt**. Ligt het crRNA ernaast, dan kunnen
 beide gewoon gebruikt worden.
+
+### Reserve-crRNA's: `min_sites`
+
+Een set met één bruikbare crRNA-plek is kwetsbaar. De score zegt niets over
+activiteit — bij Cas12a kan één base het verschil zijn tussen niets en
+volledige activiteit — dus als dat ene crRNA nat niet werkt, kun je de hele
+set weggooien en opnieuw beginnen.
+
+`min_sites` (webversie: **Minimaal aantal crRNA-opties per set**, CLI:
+`--min-sites`) eist een minimum. Sets die het niet halen vallen af, dus de
+zoeker kiest plekken waar meer PAM-posities in passen; bij `core` groeit de
+core daarvoor zo nodig. Alleen zo nodig: een set die het aantal al haalt
+blijft zo kort als hij is.
+
+Wat dat kost, op vijf targets met AapCas12b (TTN, spacer 20):
+
+| gevraagd | core van de tophit | plekken | F2–B2 |
+|---|---|---|---|
+| 1 (standaard) | 25–32 nt | 2–4 | 167–193 bp |
+| 3 | 25–47 nt | 3–4 | 175–200 bp |
+| 5 | 38–48 nt | 4–7 | 178–200 bp |
+
+Is het gevraagde aantal nergens haalbaar, dan zakt het programma terug naar
+het hoogste aantal dat ergens wél gehaald wordt, en meldt dat. Dat gebeurt
+binnen dezelfde zoekronde — de eis wordt na het scoren toegepast, niet
+ervoor — dus een hoge wens kost geen extra rekentijd. Het terugzakken gaat
+bovendien vóór de Tm- en GC-vensters, want minder crRNA-keuze inleveren is
+een kleinere concessie dan die vensters loslaten.
 
 Hoe permissief de PAM is bepaalt hoe makkelijk dit lukt: bij `NTTN` staan
 alleen posities 2 en 3 vast, dus ongeveer 1 op de 16 posities per streng is
@@ -558,7 +589,8 @@ Belangrijk voordat je oligo's bestelt:
 | `--json` | machineleesbare uitvoer, coördinaten 1-based |
 | `--enzyme`, `--pam`, `--pam-side`, `--spacer-len` | CRISPR-instellingen |
 | `--reaction-temp` | LAMP-temperatuur in °C (standaard 65); schuift de Tm-vensters mee |
-| `--placement` | `core`, `loop-replace` of `loop-keep` (zie hierboven) |
+| `--placement` | `core` of `loop-replace` (zie hierboven) |
+| `--min-sites N` | eis minstens N bruikbare crRNA-plekken per set |
 | `--allow-no-crrna` | ook sets zonder crRNA-plek tonen |
 | `--want-loops 0/1/2` | hoeveel loop-primers je wil (standaard 2) |
 | `--core MIN,MAX`, `--amplicon MIN,MAX` | afstanden overschrijven |

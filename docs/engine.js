@@ -882,7 +882,13 @@
        * Alleen bij een direct repeat wordt paring met de seed afgekeurd. */
       scaffold_is_repeat: true, seed_len: 6,
       scaffold_seed_pair_max: 4, scaffold_pair_from: 5,
-      scaffold_pair_penalty: 0.6
+      scaffold_pair_penalty: 0.6,
+      /* Hoeveel bruikbare crRNA-plekken een set minstens moet opleveren. Een
+       * set met maar een plek is kwetsbaar: werkt dat ene crRNA nat niet, dan
+       * is de hele set onbruikbaar. Hoger zetten laat de zoeker sets kiezen
+       * waar meer PAM-posities in passen - bij een core-plaatsing groeit de
+       * core daarvoor zo nodig. */
+      min_sites: 1
     };
   }
 
@@ -1035,14 +1041,11 @@
 
   /* allowCore / allowLoops bepalen welke regio's meedoen. Een plek in een
    * loop-regio botst alleen echt met de loop-primer als ze elkaar overlappen;
-   * ligt het crRNA ernaast, dan kunnen beide. Met keepLoops vallen de
-   * overlappende plekken af, zodat LF en LB gegarandeerd blijven staan. */
-  function annotateForLampSet(seq, lampSet, st, allowLoops, allowCore,
-                              keepLoops) {
+   * ligt het crRNA ernaast, dan kunnen beide en blijft de primer staan. */
+  function annotateForLampSet(seq, lampSet, st, allowLoops, allowCore) {
     st = st || crisprDefaults();
     allowLoops = allowLoops !== false;
     allowCore = allowCore !== false;
-    keepLoops = !!keepLoops;
     var results = [];
     var i, s;
 
@@ -1085,7 +1088,6 @@
           s.conflict = '';
           s.note = s.region + '-regio; er is geen ' + naam + '-primer';
         } else if (s.start < prim.end && prim.start < s.end) {
-          if (keepLoops) continue;           // zou de loop-primer kosten
           s.conflict = naam;
           s.score -= 1.0;
           s.note = 'overlapt de ' + naam + '-primer; die moet je weglaten';
@@ -1118,9 +1120,13 @@
 
   var PLACEMENTS = {
     'core': 'crRNA in de core; de core wordt groot genoeg gemaakt voor PAM+spacer. LF en LB blijven allebei bruikbaar, maar het amplicon wordt er groter van.',
-    'loop-replace': 'crRNA in een loop-regio, over de loop-primer heen. Die ene primer laat je weg; de core hoeft niet te groeien, dus dit geeft het kortste amplicon.',
-    'loop-keep': 'crRNA in een loop-regio naast de loop-primer. De loop wordt daarvoor groter gemaakt, maar LF en LB blijven allebei staan.'
+    'loop-replace': 'crRNA in een loop-regio, over de loop-primer heen. Die ene primer laat je weg; de core hoeft niet te groeien, dus dit geeft het kortste amplicon.'
   };
+  /* Vervallen: 'loop-keep', crRNA naast de loop-primer met beide primers
+   * erin. Om ze naast elkaar te laten passen moest de loop naar 75-83 nt van
+   * 5'-eind tot 5'-eind, ruim boven de 40-60 nt van Eiken en boven de p95 van
+   * 60 in 41 gepubliceerde sets, en het leverde daarbij de minste
+   * crRNA-plekken van de drie. */
 
   /* Pas de afstandseisen aan zodat het crRNA er ook echt in past. */
   /* Het F2-F1c venster wordt hier niet meer opgerekt voor de loop-primers: op
@@ -1136,13 +1142,10 @@
       }
       return lampSt;
     }
-    // Bij loop-keep moeten de loop-primer en het crRNA er naast elkaar in,
-    // dus is de langste loop-primer de maat, niet de kortste.
-    // In een lus is er geen steel-nadeel, dus daar blijft de langste spacer
-    // de maat: de ruimte moet het grootst mogelijke crRNA kunnen herbergen.
-    var needLus = crSt.pam.length + crSt.spacer_len[1] + 2;
-    var room = placement === 'loop-replace'
-      ? needLus : lampSt.len_loop[1] + needLus + 2;
+    // Het crRNA komt over de loop-primer heen, dus alleen het crRNA zelf
+    // hoeft te passen. De langste spacer is de maat: de ruimte moet het
+    // grootst mogelijke crRNA kunnen herbergen.
+    var room = crSt.pam.length + crSt.spacer_len[1] + 2;
     lampSt = Object.assign({}, lampSt, {
       loop_room_any: Math.max(lampSt.loop_room_any || 0, room)
     });
@@ -1199,14 +1202,23 @@
 
     var stages = autoRelax ? RELAX_STAGES : RELAX_STAGES.slice(0, 1);
     var notes = [];
+    var wens = Math.max(1, crSt.min_sites || 1);
     for (var i = 0; i < stages.length; i++) {
       var label = stages[i][0], over = stages[i][1];
       var st = over ? applyStage(base, over) : base;
-      var sets = runOnce(seq, st, crSt, top, requireCrrna, placement);
-      if (sets.length) {
-        if (over) notes.push('eisen verruimd om iets te vinden: ' + label);
-        return { sets: sets, notes: notes, settings: st };
+      var r = runOnce(seq, st, crSt, top, requireCrrna, placement);
+      if (!r.sets.length) continue;
+      if (over) notes.push('eisen verruimd om iets te vinden: ' + label);
+      /* Binnen een stap zakt runOnce zelf terug op het hoogste aantal
+       * crRNA-plekken dat haalbaar is: minder keuze inleveren is een kleinere
+       * concessie dan de Tm- en GC-vensters loslaten. */
+      if (requireCrrna && r.gehaald < wens) {
+        notes.push('niet meer dan ' + r.gehaald + ' crRNA-' +
+                   (r.gehaald === 1 ? 'plek' : 'plekken') +
+                   ' haalbaar per set, terwijl er ' + wens +
+                   ' gevraagd waren');
       }
+      return { sets: r.sets, notes: notes, settings: st };
     }
     return { sets: [], notes: notes, settings: base };
   }
@@ -1242,14 +1254,12 @@
     lampSt = constrain(lampSt, crSt, placement);
     var allowCore = placement === 'core';
     var allowLoops = placement !== 'core';
-    var keepLoops = placement === 'loop-keep';
 
     var sets = design(seq, lampSt);
     var scored = [];
     for (var i = 0; i < sets.length; i++) {
       var s = sets[i];
-      var sites = annotateForLampSet(seq, s, crSt, allowLoops, allowCore,
-                                     keepLoops);
+      var sites = annotateForLampSet(seq, s, crSt, allowLoops, allowCore);
       s.crispr = sites;
       s.crispr_best = sites.length ? sites[0] : null;
       if (requireCrrna && !sites.length) continue;
@@ -1277,6 +1287,23 @@
       scored.push([rnd(pen, 3), s]);
     }
 
+    /* Pas nu de eis op het aantal crRNA-plekken, en zak terug naar het
+     * hoogste aantal dat ergens haalbaar is. Na het scoren, niet ervoor: zo
+     * hoeft de hele zoektocht niet opnieuw als het gevraagde aantal niet
+     * haalbaar blijkt. */
+    var gehaald = Math.max(1, crSt.min_sites || 1);
+    if (requireCrrna && scored.length) {
+      var beschikbaar = 0;
+      for (var m = 0; m < scored.length; m++) {
+        if (scored[m][1].crispr.length > beschikbaar)
+          beschikbaar = scored[m][1].crispr.length;
+      }
+      gehaald = Math.min(gehaald, beschikbaar);
+      scored = scored.filter(function (x) {
+        return x[1].crispr.length >= gehaald;
+      });
+    }
+
     scored.sort(function (a, b) { return a[0] - b[0]; });
     var ranked = [];
     for (var k = 0; k < scored.length; k++) {
@@ -1295,7 +1322,7 @@
       kset.penalty = rnd(kset.penalty + straf, 3);
     }
     kandidaten.sort(function (a, b) { return a.penalty - b.penalty; });
-    return kandidaten.slice(0, top);
+    return { sets: kandidaten.slice(0, top), gehaald: gehaald };
   }
 
   // ======================================================================
