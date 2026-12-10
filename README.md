@@ -181,6 +181,59 @@ over **F3/B3 tegenover FIP/BIP**: F3 mag pas verdringen als FIP al geprimed
 heeft. Dat wordt geregeld door de concentratie (0,2 tegen 1,6 µM, een factor 8)
 en ondersteund door die lagere Tm — zie hieronder.
 
+### De ladder zit in de score, niet alleen in de vensters
+
+Dit was een echt gat. De Tm-banden zijn **absoluut** — inner 57,0–61,1,
+mid 53,2–57,3 bij de ijkconditie — en binnen een band is elke plek even goed.
+Een set met F1c op 57,0 en F2 op 57,3 scoorde dus even goed als een met F1c 60
+en F2 54, terwijl niemand het eerste publiceert. En omdat er veel meer
+combinaties rond de overlap liggen dan erbuiten, dreef de zoeker daarheen: de
+getoonde sets hadden een sprong van +0,7 tot +1,7 °C, tegen een gepubliceerde
+mediaan van +2,7 (kleinste van de twee kanten).
+
+Daarom staat de **sprong zelf** nu in de score, geijkt zoals al het andere:
+
+| | p5 | p25 | mediaan | p75 | ≤ 0 |
+|---|---|---|---|---|---|
+| Tm(F1c) − Tm(F2) | −0,5 | **2,5** | 3,7 | 4,8 | 3/41 (7 %) |
+| Tm(B1c) − Tm(B2) | +0,2 | **2,2** | 4,4 | 5,4 | 1/41 (2 %) |
+
+De band loopt van p25 tot **open**: kleiner wordt gestraft, groter niet. Een
+grotere sprong is niet aantoonbaar slechter, en hoe hoog F1c mag worden
+begrenst `band_tm_inner` al.
+
+Wat dat doet met de uitkomst, op twee targets:
+
+| | kleinste sprong, getoonde sets |
+|---|---|
+| zonder deze band | +0,7 tot +1,7 °C |
+| met deze band | **+2,4 tot +4,4 °C** |
+| gepubliceerd (p25 / mediaan) | +1,1 / +2,7 |
+
+En het kost bijna niets: de score van de tophit ging op de demo van 1,28 naar
+1,22 en op MalK van 1,28 naar 0,90. De zoeker vond dus sets die óók op alle
+andere criteria even goed of beter waren — hij had geen reden om ze te
+verkiezen.
+
+### Waar liggen LF en LB in die ladder?
+
+Hier wijken de richtlijn en de praktijk van elkaar af, en volgen we de meting.
+NEB en Eiken geven voor LF/LB dezelfde 64–66 °C als voor F1c/B1c. De 41
+gepubliceerde sets doen dat niet:
+
+| | p25 | mediaan | p75 |
+|---|---|---|---|
+| Tm(LF) − Tm(F2) | +0,2 | **+1,5** | +5,0 |
+| Tm(LF) − Tm(F1c) | −3,8 | **−2,3** | +0,8 |
+| Tm(LB) − Tm(B2) | +1,6 | **+3,0** | +4,4 |
+| Tm(LB) − Tm(B1c) | −2,5 | **−0,7** | +0,2 |
+
+Loop-primers liggen dus **tussen** de middelste en de binnenste primers in, niet
+gelijk met de binnenste. Onze `band_tm_loop` (56,3–59,1) zit daar precies
+tussen `band_tm_mid` (53,2–57,3) en `band_tm_inner` (57,0–61,1), dus de meting
+en de tool komen overeen. Wie liever de richtlijn volgt, zet `band_tm_loop`
+gelijk aan `band_tm_inner`.
+
 ## F3 en B3: wat ze doen, en wat dat voor het ontwerp betekent
 
 F3 en B3 zijn **verdringingsprimers**. Ze binden buiten F2/B2 en hun verlenging

@@ -68,6 +68,17 @@ def verzamel(pad: str) -> dict[str, list[float]]:
             else:
                 voeg("dg3", dg_end(s, 5, three_prime=True))
 
+        o = p.get("oligos") or {}
+        if all(o.get(k) for k in ("F1c", "F2", "B1c", "B2")):
+            # Hoeveel ligt de binnenste primer boven de middelste, binnen
+            # dezelfde set? De F1c:F1-steel van de dumbbell moet bij 65 C
+            # dicht blijven; een absolute band zegt daar niets over, want
+            # binnen de band is elke plek even goed.
+            def _t(x):
+                return tm(x, st.dnac_nM, st.na_mM, st.mg_mM, st.dntp_mM)
+            voeg("tm_gap_f", _t(o["F1c"]) - _t(o["F2"]))
+            voeg("tm_gap_b", _t(o["B1c"]) - _t(o["B2"]))
+
         r = p.get("regios") or {}
         if {"F1", "F2", "F3", "B1", "B2", "B3"} <= set(r):
             # De literatuurmaat voor F2->F1c loopt van het 5'-eind van F2 tot
@@ -111,6 +122,10 @@ VELDEN = [
 # waarde: daar hoort geen ondergrens-straf bij. De band loopt dus van 0 tot
 # p75, met de rand op p95.
 VANAF_NUL = [("band_core", "core")]
+# De Tm-sprong van mid naar inner heeft geen bovengrens: groter is niet
+# aantoonbaar slechter, en hoe hoog F1c mag worden begrenst band_tm_inner al.
+# De band loopt dus van p25 tot open, met de rand op p5.
+EENZIJDIG_OMHOOG = [("band_tm_gap_f", "tm_gap_f"), ("band_tm_gap_b", "tm_gap_b")]
 # Voor dimeren en haarspelden geldt: minder negatief is altijd goed, dus de
 # band loopt van de mediaan (p50) tot 0 en de rand ligt op p5.
 EENZIJDIG = [("band_dimer", "dimer"), ("band_dimer_load", "dimer_load"),
@@ -150,6 +165,12 @@ def main() -> int:
         v = data[reeks]
         regels.append((veld, (0.0, round(kwantiel(v, .75), 1),
                               0.0, round(kwantiel(v, .95), 1))))
+    for veld, reeks in EENZIJDIG_OMHOOG:
+        if reeks not in data:
+            continue
+        v = data[reeks]
+        regels.append((veld, (round(kwantiel(v, .25), 1), 99.0,
+                              round(kwantiel(v, .05), 1), 99.0)))
     for veld, reeks in EENZIJDIG:
         if reeks not in data:
             continue

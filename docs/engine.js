@@ -340,6 +340,16 @@
       band_len_inner: [20.2, 23.0, 19.0, 25.0],
       band_len_loop: [18.8, 24.0, 17.0, 25.0],
       w_len: 0.25,
+      /* De Tm-ladder binnen een set. De absolute banden zeggen hier niets
+       * over: binnen een band is elke plek even goed, dus F1c 57,0 met F2
+       * 57,3 scoorde even goed als F1c 60 met F2 54. In de praktijk doet
+       * niemand dat: over 41 gepubliceerde sets ligt F1c mediaan 3,7 C boven
+       * F2 en B1c 4,4 C boven B2, en maar 7% resp. 2% zit op nul of lager.
+       * De F1c:F1-duplex is de steel van de dumbbell en moet bij 65 C dicht
+       * blijven; F2 is alleen een gewone primer. Omhoog geen grens. */
+      band_tm_gap_f: [2.5, 99.0, -0.5, 99.0],
+      band_tm_gap_b: [2.2, 99.0, 0.2, 99.0],
+      w_tm_gap: 0.5,
       band_gc: [42.1, 57.1, 33.3, 64.7], w_gc: 0.25,
       /* F2->F1c op de literatuurmaat: 5'-eind F2 tot 5'-eind van de
        * F1c-REGIO op het template. Dat is de 40-60 nt van Eiken. */
@@ -628,7 +638,8 @@
             var loopRoom = f1.start - f2.end;
             var pen = f1.penalty + f2.penalty + f3.penalty
                       + bandOf(st.band_loop_room, loopRoom, st.w_loop_room)
-                      + bandOf(st.band_f2f1_f, f1.start - f2.start, st.w_f2f1);
+                      + bandOf(st.band_f2f1_f, f1.start - f2.start, st.w_f2f1)
+                      + bandOf(st.band_tm_gap_f, f1.tm - f2.tm, st.w_tm_gap);
             // het gat F3->F2 zit al in f3.penalty, zie outerLookup
             if (!out.has(s2)) out.set(s2, []);
             out.get(s2).push({ outer: f3, mid: f2, inner: f1,
@@ -674,7 +685,8 @@
             var loopRoom = b2.start - b1.end;
             var pen = b1.penalty + b2.penalty + b3.penalty
                       + bandOf(st.band_loop_room, loopRoom, st.w_loop_room)
-                      + bandOf(st.band_f2f1_b, b2.end - b1.end, st.w_f2f1);
+                      + bandOf(st.band_f2f1_b, b2.end - b1.end, st.w_f2f1)
+                      + bandOf(st.band_tm_gap_b, b1.tm - b2.tm, st.w_tm_gap);
             // het gat B2->B3 zit al in b3.penalty, zie outerLookup
             if (!out.has(e2)) out.set(e2, []);
             out.get(e2).push({ outer: b3, mid: b2, inner: b1,
@@ -861,6 +873,9 @@
     tel('gat F3->F2 en B2->B3',
         bandOf(st.band_gap_f, s.f2.start - s.f3.end, st.w_gap)
         + bandOf(st.band_gap_b, s.b3.start - s.b2.end, st.w_gap));
+    tel('Tm-sprong naar F1c/B1c',
+        bandOf(st.band_tm_gap_f, s.f1.tm - s.f2.tm, st.w_tm_gap)
+        + bandOf(st.band_tm_gap_b, s.b1.tm - s.b2.tm, st.w_tm_gap));
     tel('F2->F1c afstand',
         bandOf(st.band_f2f1_f, s.f1.start - s.f2.start, st.w_f2f1)
         + bandOf(st.band_f2f1_b, s.b2.end - s.b1.end, st.w_f2f1));

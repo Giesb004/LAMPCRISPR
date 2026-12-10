@@ -945,3 +945,38 @@ def test_getoonde_sets_bieden_verschillende_crrnas():
         assert len(keuzes) == len(set(keuzes)), (plaatsing, keuzes)
         # en de best scorende staat nog steeds vooraan
         assert sets[0].penalty == min(s.penalty for s in sets), plaatsing
+
+
+def test_tm_ladder_f1c_boven_f2():
+    """F1c en B1c horen duidelijk boven F2/B2 te liggen, binnen dezelfde set.
+
+    De absolute Tm-banden zeggen daar niets over: binnen een band is elke plek
+    even goed, dus een set met F1c op 57,0 en F2 op 57,3 scoorde even goed als
+    een met F1c 60 en F2 54. In de praktijk doet niemand dat - over 41
+    gepubliceerde sets ligt F1c mediaan 3,7 C boven F2, met maar 7% op nul of
+    lager. De reden is mechanistisch: de F1c:F1-duplex is de steel van de
+    dumbbell en moet bij 65 C dicht blijven, terwijl F2 een gewone primer is.
+    """
+    from lampcrispr.design import band_pen
+    st = LampSettings()
+    # de band straft alleen naar beneden; groter mag
+    assert band_pen(10.0, *st.band_tm_gap_f, st.w_tm_gap) == 0.0
+    assert band_pen(2.5, *st.band_tm_gap_f, st.w_tm_gap) == 0.0
+    assert band_pen(0.0, *st.band_tm_gap_f, st.w_tm_gap) > 0.0
+    assert (band_pen(-2.0, *st.band_tm_gap_f, st.w_tm_gap)
+            > band_pen(0.0, *st.band_tm_gap_f, st.w_tm_gap))
+
+    # en de zoeker levert sets met een echte sprong
+    for plaatsing in ("core", "loop-replace"):
+        sets = run(SEQ, st, cr.Settings(), top=3, placement=plaatsing)
+        assert sets, plaatsing
+        for s in sets:
+            assert s.f1.tm > s.f2.tm, (plaatsing, s.f1.tm, s.f2.tm)
+            assert s.b1.tm > s.b2.tm, (plaatsing, s.b1.tm, s.b2.tm)
+
+    # zonder de band zakt die sprong aantoonbaar
+    zonder = run(SEQ, replace(st, w_tm_gap=0.0), cr.Settings(), top=3)
+    met = run(SEQ, st, cr.Settings(), top=3)
+    sprong = lambda ss: min(min(x.f1.tm - x.f2.tm, x.b1.tm - x.b2.tm)  # noqa: E731
+                            for x in ss)
+    assert sprong(met) >= sprong(zonder), (sprong(met), sprong(zonder))

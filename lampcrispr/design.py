@@ -224,6 +224,18 @@ class Settings:
     band_len_inner: tuple = (20.2, 23.0, 19.0, 25.0)
     band_len_loop: tuple = (18.8, 24.0, 17.0, 25.0)
     w_len: float = 0.25
+    # De Tm-ladder binnen een set. De absolute banden hierboven zeggen hier
+    # niets over: binnen een band is elke plek even goed, dus een set met F1c
+    # op 57,0 en F2 op 57,3 scoort even goed als een met F1c 60 en F2 54. In
+    # de praktijk doet niemand dat. Over 41 gepubliceerde sets ligt F1c
+    # mediaan 3,7 C boven F2 en B1c 4,4 C boven B2; maar 7% respectievelijk 2%
+    # zit op nul of lager. Reden: de F1c:F1-duplex is de steel van de
+    # dumbbell en moet bij 65 C dicht blijven, terwijl F2 alleen een gewone
+    # primer is. Omhoog is er geen grens - groter is niet aantoonbaar
+    # slechter, en hoe hoog F1c mag worden begrenst band_tm_inner al.
+    band_tm_gap_f: tuple = (2.5, 99.0, -0.5, 99.0)
+    band_tm_gap_b: tuple = (2.2, 99.0, 0.2, 99.0)
+    w_tm_gap: float = 0.5
     band_gc: tuple = (42.1, 57.1, 33.3, 64.7)
     w_gc: float = 0.25
     # F2->F1c op de literatuurmaat: van het 5'-eind van F2 tot het 5'-eind van
@@ -469,7 +481,9 @@ def _build_f_half(seq: str, st: Settings) -> dict[int, list[HalfSet]]:
                                       st.w_loop_room)
                            # literatuurmaat: 5'-eind F2 tot 5'-eind F1c-regio
                            + band_pen(f1.start - f2.start, *st.band_f2f1_f,
-                                      st.w_f2f1))
+                                      st.w_f2f1)
+                           + band_pen(f1.tm - f2.tm, *st.band_tm_gap_f,
+                                      st.w_tm_gap))
                     # het gat F3->F2 zit al in f3.penalty, zie _outer_lookup
                     out.setdefault(s2, []).append(
                         HalfSet(f3, f2, f1, round(pen, 3)))
@@ -510,7 +524,9 @@ def _build_b_half(seq: str, st: Settings) -> dict[int, list[HalfSet]]:
                            + band_pen(loop_room, *st.band_loop_room,
                                       st.w_loop_room)
                            + band_pen(b2.end - b1.end, *st.band_f2f1_b,
-                                      st.w_f2f1))
+                                      st.w_f2f1)
+                           + band_pen(b1.tm - b2.tm, *st.band_tm_gap_b,
+                                      st.w_tm_gap))
                     # het gat B2->B3 zit al in b3.penalty, zie _outer_lookup
                     out.setdefault(e2, []).append(
                         HalfSet(b3, b2, b1, round(pen, 3)))
@@ -738,6 +754,9 @@ def score_terms(s: "LampSet", st: Settings) -> dict[str, float]:
     tel("gat F3->F2 en B2->B3",
         band_pen(s.f2.start - s.f3.end, *st.band_gap_f, st.w_gap)
         + band_pen(s.b3.start - s.b2.end, *st.band_gap_b, st.w_gap))
+    tel("Tm-sprong naar F1c/B1c",
+        band_pen(s.f1.tm - s.f2.tm, *st.band_tm_gap_f, st.w_tm_gap)
+        + band_pen(s.b1.tm - s.b2.tm, *st.band_tm_gap_b, st.w_tm_gap))
     tel("F2->F1c afstand",
         band_pen(s.f1.start - s.f2.start, *st.band_f2f1_f, st.w_f2f1)
         + band_pen(s.b2.end - s.b1.end, *st.band_f2f1_b, st.w_f2f1))

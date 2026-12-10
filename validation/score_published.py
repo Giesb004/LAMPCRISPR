@@ -57,6 +57,14 @@ def score(p: dict, st: Settings) -> tuple[float, dict] | None:
         term["GC"] = term.get("GC", 0.0) + band_pen(
             gc_percent(s), *st.band_gc, st.w_gc)
 
+    if all(o.get(k) for k in ("F1c", "F2", "B1c", "B2")):
+        def _t(x):
+            return tm(x, st.dnac_nM, st.na_mM, st.mg_mM, st.dntp_mM)
+        term["Tm-sprong"] = (
+            band_pen(_t(o["F1c"]) - _t(o["F2"]), *st.band_tm_gap_f, st.w_tm_gap)
+            + band_pen(_t(o["B1c"]) - _t(o["B2"]), *st.band_tm_gap_b,
+                       st.w_tm_gap))
+
     term["F2-F1c"] = (band_pen(r["F1"][0] - r["F2"][0], *st.band_f2f1_f, st.w_f2f1)
                       + band_pen(r["B2"][1] - r["B1"][1], *st.band_f2f1_b, st.w_f2f1))
     term["gat F3/B3"] = (band_pen(r["F2"][0] - r["F3"][1], *st.band_gap_f, st.w_gap)
