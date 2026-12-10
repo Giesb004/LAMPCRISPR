@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Meet de verdelingen waar de LAMP-score op geijkt is.
+
+De score in `lampcrispr/design.py` werkt met banden: binnen de band kost een
+maat niets, daarbuiten loopt de straf lineair op. De banden hier zijn p25-p75
+van de gepubliceerde praktijk, de randen p5-p95. Dit script rekent die
+getallen opnieuw uit, zodat de waarden in `Settings` naar een meting te
+herleiden zijn in plaats van naar een vuistregel.
+
+    python3 validation/calibrate.py validation/published_sets.json
+    python3 validation/calibrate.py validation/published_sets.json --python
+
+Met --python komt de uitvoer eruit als de regels die in Settings horen.
+"""
+
+from __future__ import annotations
+
+import argparse
+import itertools
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from lampcrispr.design import Settings                                # noqa: E402
+from lampcrispr.thermo import (dg_end, dimer_dg, gc_percent,          # noqa: E402
+                               hairpin_dg, tm)
+
+ROL = {"F3": "outer", "B3": "outer", "F2": "mid", "B2": "mid",
+       "F1c": "inner", "B1c": "inner", "LF": "loop", "LB": "loop"}
+BUIS = ("F3", "B3", "FIP", "BIP", "LF", "LB")
+
+
+def kwantiel(v: list[float], p: float) -> float:
+    """Lineair geinterpoleerd kwantiel; hetzelfde recept als numpy's default."""
+    v = sorted(v)
+    i = (len(v) - 1) * p
+    lo = int(i)
+    hi = min(lo + 1, len(v) - 1)
+    return v[lo] + (v[hi] - v[lo]) * (i - lo)
+
+
+def band(v: list[float]) -> tuple[float, float, float, float]:
+    """(vrij_lo, vrij_hi, rand_lo, rand_hi) = (p25, p75, p5, p95)."""
+    return (round(kwantiel(v, .25), 1), round(kwantiel(v, .75), 1),
+            round(kwantiel(v, .05), 1), round(kwantiel(v, .95), 1))
+
+
+def verzamel(pad: str) -> dict[str, list[float]]:
+    st = Settings()
+    pub = json.load(open(pad))
+    uit: dict[str, list[float]] = {}
+
+    def voeg(k, x):
+        uit.setdefault(k, []).append(float(x))
+
+    for p in pub:
+        for naam, s in (p.get("oligos") or {}).items():
+            if naam not in ROL or not s:
+                continue
+            r = ROL[naam]
+            voeg(f"tm_{r}", tm(s, st.dnac_nM, st.na_mM, st.mg_mM, st.dntp_mM))
+            voeg(f"len_{r}", len(s))
+            voeg("gc", gc_percent(s))
+            if naam in ("F1c", "B1c"):
+                voeg("dg5_inner", dg_end(s, 5, three_prime=False))
+            else:
+                voeg("dg3", dg_end(s, 5, three_prime=True))
+
+        r = p.get("regios") or {}
+        if {"F1", "F2", "F3", "B1", "B2", "B3"} <= set(r):
+            # De literatuurmaat voor F2->F1c loopt van het 5'-eind van F2 tot
+            # het 5'-eind van de F1c-REGIO op het template (niet tot het verre
+            # eind van de primer): dat is wat de 40-60 nt van Eiken meet.
+            voeg("f2f1_f", r["F1"][0] - r["F2"][0])
+            voeg("f2f1_b", r["B2"][1] - r["B1"][1])
+            voeg("gap_f", r["F2"][0] - r["F3"][1])
+            voeg("gap_b", r["B3"][0] - r["B2"][1])
+            voeg("amplicon", r["B2"][1] - r["F2"][0])
+            voeg("f3b3", r["B3"][1] - r["F3"][0])
+            voeg("core", r["B1"][0] - r["F1"][1])
+            voeg("loop_room", r["F1"][0] - r["F2"][1])
+            voeg("loop_room", r["B2"][0] - r["B1"][1])
+
+        buis = {k: v for k, v in (p.get("oligos") or {}).items()
+                if k in BUIS and v}
+        if len(buis) >= 4:
+            ds = [dimer_dg(buis[a], buis[b])[1]
+                  for a, b in itertools.combinations_with_replacement(
+                      sorted(buis), 2)]
+            voeg("dimer", min(ds))
+            voeg("dimer_load", sum(d for d in ds if d <= -5.0) / len(ds))
+            voeg("hairpin", min(hairpin_dg(v) for v in buis.values()))
+    return uit
+
+
+# welke gemeten reeks hoort bij welk veld in Settings
+VELDEN = [
+    ("band_tm_outer", "tm_outer"), ("band_tm_mid", "tm_mid"),
+    ("band_tm_inner", "tm_inner"), ("band_tm_loop", "tm_loop"),
+    ("band_len_outer", "len_outer"), ("band_len_mid", "len_mid"),
+    ("band_len_inner", "len_inner"), ("band_len_loop", "len_loop"),
+    ("band_gc", "gc"),
+    ("band_f2f1_f", "f2f1_f"), ("band_f2f1_b", "f2f1_b"),
+    ("band_gap_f", "gap_f"), ("band_gap_b", "gap_b"),
+    ("band_loop_room", "loop_room"), ("band_amplicon", "amplicon"),
+    ("band_f3b3", "f3b3"),
+]
+# De core en het gat F3-F2 kunnen niet onder nul, en nul is er de beste
+# waarde: daar hoort geen ondergrens-straf bij. De band loopt dus van 0 tot
+# p75, met de rand op p95.
+VANAF_NUL = [("band_core", "core")]
+# Voor dimeren en haarspelden geldt: minder negatief is altijd goed, dus de
+# band loopt van de mediaan (p50) tot 0 en de rand ligt op p5.
+EENZIJDIG = [("band_dimer", "dimer"), ("band_dimer_load", "dimer_load"),
+             ("band_hairpin", "hairpin")]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("sets", nargs="?",
+                    default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                         "published_sets.json"))
+    ap.add_argument("--python", action="store_true",
+                    help="druk de regels af zoals ze in Settings horen")
+    args = ap.parse_args()
+
+    data = verzamel(args.sets)
+    st = Settings()
+
+    if not args.python:
+        print(f"{'reeks':14s} {'n':>4s} {'p5':>8s} {'p25':>8s} {'p50':>8s} "
+              f"{'p75':>8s} {'p95':>8s} {'min':>8s} {'max':>8s}")
+        for k in sorted(data):
+            v = data[k]
+            print(f"{k:14s} {len(v):4d} " + " ".join(
+                f"{kwantiel(v, p):8.1f}" for p in (.05, .25, .5, .75, .95))
+                + f" {min(v):8.1f} {max(v):8.1f}")
+        print()
+
+    regels = []
+    for veld, reeks in VELDEN:
+        if reeks not in data:
+            continue
+        regels.append((veld, band(data[reeks])))
+    for veld, reeks in VANAF_NUL:
+        if reeks not in data:
+            continue
+        v = data[reeks]
+        regels.append((veld, (0.0, round(kwantiel(v, .75), 1),
+                              0.0, round(kwantiel(v, .95), 1))))
+    for veld, reeks in EENZIJDIG:
+        if reeks not in data:
+            continue
+        v = data[reeks]
+        regels.append((veld, (round(kwantiel(v, .5), 1), 0.0,
+                              round(kwantiel(v, .05), 1), 0.0)))
+
+    afwijking = 0
+    for veld, nieuw in regels:
+        huidig = tuple(getattr(st, veld)) if hasattr(st, veld) else None
+        merk = ""
+        if huidig is not None and tuple(round(x, 1) for x in huidig) != nieuw:
+            merk = f"   <-- staat nu op {huidig}"
+            afwijking += 1
+        if args.python:
+            print(f"    {veld}: tuple = {nieuw}{merk}")
+        else:
+            print(f"  {veld:18s} = {nieuw}{merk}")
+    if afwijking:
+        print(f"\n{afwijking} veld(en) wijken af van wat in Settings staat.")
+        return 1
+    print("\nSettings komt overeen met de meting.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 
 from . import crispr as cr
-from .design import LampSet, Settings as LampSettings, design, diversify
+from .design import (LampSet, Settings as LampSettings, band_pen,
+                     design, diversify)
 from .thermo import dimer_dg, hairpin_dg
 
 
@@ -133,18 +134,13 @@ def constrain(lamp_st: LampSettings, cr_st: cr.Settings,
                               core=(need, max(lamp_st.core[1], need + 30)))
         return lamp_st
 
-    # Loop-plaatsing: een van beide loop-regio's moet groot genoeg zijn.
-    # Het crRNA komt over de loop-primer heen, dus alleen het crRNA zelf
-    # hoeft te passen. De langste spacer is hier de maat: de ruimte moet het
-    # grootst mogelijke crRNA kunnen herbergen.
-    room = len(cr_st.pam) + cr_st.spacer_len[1] + 2
-    lamp_st = replace(lamp_st, loop_room_any=max(lamp_st.loop_room_any, room))
-    # De F2-F1c afstand omvat beide primers plus die loop-ruimte, dus het
-    # Primer Explorer-venster moet mee omhoog; reken met de langste primers,
-    # anders valt elke realistische set buiten het venster.
-    d_need = lamp_st.len_f2[1] + room + lamp_st.len_f1[1]
-    if lamp_st.f2_to_f1[1] < d_need:
-        lamp_st = replace(lamp_st, f2_to_f1=(lamp_st.f2_to_f1[0], d_need))
+    # Loop-plaatsing: hier wordt het LAMP-ontwerp niet aangepast. Een eerdere
+    # versie eiste dat een van beide lussen minstens PAM+spacer groot was
+    # (loop_room_any). Gemeten over 1500 kandidaten leverde die eis 76% en 88%
+    # sets met een crRNA-plek op, tegen 73% en 83% zonder - drie tot vijf
+    # procentpunt, en daarvoor week het ontwerp af van standaard LAMP. Dat is
+    # de ruil niet waard: bij loop-plaatsing ontwerpen we gewoon LAMP en
+    # kijken daarna waar een crRNA past.
     return lamp_st
 
 
@@ -163,9 +159,13 @@ def check_duplexes(s: LampSet, st: LampSettings) -> dict:
         buis["LB"] = s.lb.seq
 
     ergste_3p, paar_3p = 0.0, ""
+    last, n_paren = 0.0, 0
     for i, a in enumerate(buis):
         for b in list(buis)[i:]:
             _, p3 = dimer_dg(buis[a], buis[b])
+            n_paren += 1
+            if p3 <= -5.0:
+                last += p3
             if p3 < ergste_3p:
                 ergste_3p, paar_3p = p3, f"{a}+{b}"
     ergste_hp, hp_naam = 0.0, ""
@@ -174,81 +174,79 @@ def check_duplexes(s: LampSet, st: LampSettings) -> dict:
         if h < ergste_hp:
             ergste_hp, hp_naam = h, naam
     return {"dimer_dg": round(ergste_3p, 2), "dimer_paar": paar_3p,
+            # De ergste dimeer alleen zegt weinig: gepubliceerde sets zitten
+            # daar mediaan al op -7,5. Wat een set echt onderscheidt is
+            # hoeveel paren er samen aan trekken, dus ook de last per paar.
+            "dimer_last": round(last / n_paren, 2) if n_paren else 0.0,
+            "dimer_paren": n_paren,
             "hairpin_dg": round(ergste_hp, 2), "hairpin_oligo": hp_naam,
             "dimer_waarschuwing": ergste_3p < st.dimer_warn_dg,
             "hairpin_waarschuwing": ergste_hp < st.hairpin_warn_dg}
 
 
+def duplex_penalty(d: dict, st: LampSettings) -> float:
+    """Straf voor dimeren en haarspelden, op de geijkte banden.
+
+    Dit is een onderdeel van de LAMP-score, geen aparte stap achteraf: een set
+    waarvan de oligo's aan elkaar plakken is een slechtere LAMP-set, ook als
+    de Tm's en de afstanden kloppen.
+    """
+    return (band_pen(d["dimer_dg"], *st.band_dimer, st.w_dimer)
+            + band_pen(d["dimer_last"], *st.band_dimer_load, st.w_dimer_load)
+            + band_pen(d["hairpin_dg"], *st.band_hairpin, st.w_hairpin))
+
+
 def _run_once(seq: str, lamp_st: LampSettings, cr_st: cr.Settings, top: int,
               require_crrna: bool,
               placement: str) -> tuple[list[LampSet], int]:
-    """Ontwerp en rangschik sets; geef ook het gehaalde aantal crRNA-plekken.
+    """Eerst de beste LAMP-sets, daarna pas het crRNA.
 
-    De eis uit `min_sites` wordt na het scoren toegepast, niet tijdens: zo
-    hoeft de hele zoektocht niet opnieuw te draaien als het gevraagde aantal
-    niet haalbaar is. Blijkt dat zo, dan zakt hij hier terug naar het hoogste
-    aantal dat wel ergens gehaald wordt, en meldt de aanroeper dat.
+    De volgorde is bewust: de LAMP-reactie moet werken, en een crRNA-plek is
+    een voorwaarde om een set te mogen tonen - geen reden om een mindere set
+    hoger te zetten. Het crRNA filtert dus wel, maar rangschikt niet.
+
+    Dat was eerder andersom, met gevolgen die je op het target niet zag: de
+    crRNA-bonus bewoog ongeveer 5,5 punt terwijl de hele spreiding in
+    LAMP-kwaliteit over alle kandidaten 0,97 punt was. De set werd daarmee
+    vrijwel volledig door het crRNA gekozen.
+
+    `min_sites` wordt na het ontwerpen toegepast, niet tijdens: zo hoeft de
+    zoektocht niet opnieuw als het gevraagde aantal nergens haalbaar is. Dan
+    zakt hij terug naar het hoogste aantal dat wel ergens gehaald wordt en
+    meldt de aanroeper dat.
     """
     lamp_st = constrain(lamp_st, cr_st, placement)
     allow_core = placement == "core"
     allow_loops = placement != "core"
 
+    # --- 1. LAMP ---------------------------------------------------------
     sets = design(seq, lamp_st)
+    if not sets:
+        return [], max(1, cr_st.min_sites)
 
-    scored: list[tuple[float, LampSet]] = []
+    # --- 2. crRNA-plekken opzoeken en daarop filteren --------------------
     for s in sets:
-        sites = cr.annotate_for_lampset(seq, s, cr_st, allow_loops,
-                                        allow_core)
-        s.crispr = sites
-        s.crispr_best = sites[0] if sites else None
-        if require_crrna and not sites:
-            continue
-        pen = s.penalty
-        # Korter amplificeert sneller, dus binnen het toegestane venster
-        # krijgt een kleiner F2-B2 de voorkeur.
-        pen += (s.b2.end - s.f2.start - lamp_st.amplicon[0]) * 0.01
-        # De core telt hierboven al mee als deel van het amplicon. Daarbovenop
-        # straffen we pas boven de gepubliceerde bovengrens van 32 nt: binnen
-        # dat bereik is geen core-lengte aantoonbaar beter dan een andere, en
-        # door daar niet te sturen blijft de crRNA-keuze intact. Ligt de
-        # kleinst mogelijke core al boven die grens (lange spacer of PAM), dan
-        # wint de vloer, want daaronder bestaat geen set.
-        core_vloer = effective_core_min(cr_st) if placement == "core" else 0
-        core_drempel = max(core_vloer, lamp_st.core_soft_max)
-        pen += max(0, (s.core[1] - s.core[0]) - core_drempel) * lamp_st.core_penalty
-        if sites:
-            pen -= sites[0].score * 0.35
-            # meer bruikbare plekken is een robuuster ontwerp
-            pen -= min(len(sites), 5) * 0.15
-        else:
-            pen += 10.0
-        scored.append((round(pen, 3), s))
+        s.crispr = cr.annotate_for_lampset(seq, s, cr_st, allow_loops,
+                                           allow_core)
+        s.crispr_best = s.crispr[0] if s.crispr else None
 
-    # Pas nu de eis op het aantal crRNA-plekken, en zak terug naar het
-    # hoogste aantal dat ergens haalbaar is.
     gehaald = max(1, cr_st.min_sites)
-    if require_crrna and scored:
-        beschikbaar = max(len(s.crispr) for _, s in scored)
-        gehaald = min(gehaald, beschikbaar)
-        scored = [(p, s) for p, s in scored if len(s.crispr) >= gehaald]
+    bruikbaar = sets
+    if require_crrna:
+        beschikbaar = max((len(s.crispr) for s in sets), default=0)
+        gehaald = max(1, min(gehaald, beschikbaar))
+        bruikbaar = [s for s in sets if len(s.crispr) >= gehaald]
+    if not bruikbaar:
+        return [], gehaald
 
-    scored.sort(key=lambda t: t[0])
-    for pen, s in scored:
-        s.penalty = pen
-
-    # Eerst uitdunnen op plek, zodat elke getoonde set een eigen keuze is en
-    # geen verschoven variant van de vorige.
-    kandidaten = diversify([s for _, s in scored], top * 3,
-                           lamp_st.min_separation)
-
-    # Dimeren en hairpins zijn te duur om over duizenden sets te rekenen, dus
-    # pas hier, over de overgebleven kandidaten; daarna nog een keer sorteren.
-    uit = []
-    for s in kandidaten:
+    # --- 3. De LAMP-score afmaken over de kop van de lijst ---------------
+    # Dimeren en haarspelden horen bij de LAMP-kwaliteit, maar kosten ~5 ms
+    # per set, dus ze gaan alleen over de beste `duplex_pool` kandidaten.
+    pool = bruikbaar[:lamp_st.duplex_pool]
+    for s in pool:
         s.duplex = check_duplexes(s, lamp_st)
-        straf = (max(0.0, -s.duplex["dimer_dg"] + lamp_st.dimer_penalty_from) * 0.25
-                 + max(0.0, -s.duplex["hairpin_dg"] + lamp_st.hairpin_penalty_from) * 0.25)
-        s.penalty = round(s.penalty + straf, 3)
-        uit.append(s)
-    uit.sort(key=lambda x: x.penalty)
-    return uit[:top], gehaald
+        s.penalty = round(s.penalty + duplex_penalty(s.duplex, lamp_st), 3)
+    pool.sort(key=lambda x: x.penalty)
+
+    # --- 4. Uitdunnen op plek, zodat elke getoonde set een eigen keuze is -
+    return diversify(pool, top, lamp_st.min_separation)[:top], gehaald

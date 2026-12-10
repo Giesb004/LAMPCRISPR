@@ -208,8 +208,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.placement == "core":
                 core_note = f"  core >= {st2.core[0]} nt voor PAM+protospacer"
             else:
-                core_note = (f"  loop >= {st2.loop_room_any} nt, "
-                             f"F2-F1c tot {st2.f2_to_f1[1]} nt")
+                core_note = "  standaard LAMP-ontwerp, crRNA over LF of LB"
             print(f"\n### {name}  ({len(seq)} nt)  "
                   f"PAM={cr_st.pam} ({cr_st.pam_side}') "
                   f"spacer={cr_st.spacer_len[0]}-{cr_st.spacer_len[1]} nt"

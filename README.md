@@ -34,6 +34,51 @@ Oligo's die eruit komen:
 | LF    | revcomp van de regio tussen F2 en F1 |
 | LB    | plus-streng van de regio tussen B1 en B2 |
 
+### Hoe de sets gerangschikt worden
+
+**Eerst LAMP, dan pas het crRNA.** De zoeker maakt eerst de beste LAMP-sets op
+puur LAMP-criteria. Daarna wordt per set gekeken waar een crRNA past. Sets
+zonder bruikbare plek vallen af — maar het crRNA bepaalt niet welke set beter
+is. Het filtert, het rangschikt niet.
+
+Dat was eerder andersom, met gevolgen die je op een target niet ziet. Gemeten
+op een fragment van 1116 nt: de crRNA-term bewoog ongeveer 5,5 punt en de
+amplicon-term 2,7, terwijl de **volledige** spreiding in LAMP-kwaliteit over
+alle 1500 kandidaten 0,97 punt was. De set werd daarmee vrijwel volledig door
+het crRNA gekozen.
+
+**De score telt afwijkingen van de gepubliceerde praktijk.** Elk criterium
+heeft een vrije band — p25 tot p75 van 41 gepubliceerde sets — waarbinnen het
+niets kost. Op de rand van de praktijk (p5 of p95) kost het ongeveer één punt,
+daarbuiten loopt het in hetzelfde tempo door:
+
+```
+straf = 0                                 binnen [p25, p75]
+      = gewicht * afstand / (p25 - p5)    eronder
+      = gewicht * afstand / (p95 - p75)   erboven
+```
+
+Een score van 0 betekent dus: elk criterium binnen de band. Ter vergelijking,
+de 41 gepubliceerde sets scoren op deze schaal zelf mediaan 4,7 (p25 3,5,
+p75 7,6) — zie `validation/score_published.py`. Wat meedoet: Tm, lengte en GC
+per primer, F2→F1c, de gaten naar F3/B3, de lusruimte, amplicon, F3–B3, core,
+dimeren en haarspelden. Gemiddeld over de gepubliceerde sets draagt geen
+enkele term meer dan 1,5 punt bij, dus geen enkel criterium domineert.
+
+De banden komen uit een meting, niet uit een vuistregel.
+`validation/calibrate.py` rekent ze opnieuw uit en meldt het zodra de waarden
+in `Settings` ervan afwijken.
+
+**Geen voorkeur voor het midden van een venster.** Een eerdere versie mikte
+per primer op het venstermidden met een straf van 1,0 per graad. Omdat de hele
+LAMP-bandbreedte 0,97 punt was, maakte dat een Tm-verschil van 0,1 °C
+belangrijker dan alle andere criteria samen: de tophits raakten het midden tot
+op 0,1 °C en alles daarbuiten was onbereikbaar. Vijf kandidaten uit de
+NEB-ontwerptool haalden op dat moment alle harde filters van dit programma,
+maar scoorden 12 tot 18 strafpunten en kwamen daardoor nooit in de lijst.
+Niets in de literatuur zegt dat het midden van een venster beter is dan de
+rand.
+
 ### Criteria
 
 Standaardwaarden, grotendeels de Primer Explorer / Eiken-conventies:
@@ -244,8 +289,15 @@ simpelweg niet in past.
 
 #### Hoe kort moet die core zijn?
 
-Korter dan 32 nt, en binnen dat bereik maakt het niet aantoonbaar uit. Dat is
-zwakker onderbouwd dan je zou willen, dus hier staat wat er wel en niet is.
+Zo kort als je constructie toelaat. Binnen 0–12 nt kost de core niets, op
+28 nt kost hij een punt en daarboven loopt dat door — dat zijn p75 en p95 van
+de gepubliceerde praktijk. Kies je het crRNA in de core, dan dwingt de vloer je
+naar ongeveer 26 nt en kost dat dus ook ongeveer een punt. Dat is geen boete
+maar een eerlijke prijs: het is een echte afwijking van wat werkt. Wil je
+binnen de praktijk blijven, kies dan `loop-replace`.
+
+Dat de core kort hoort te zijn is zwakker onderbouwd dan je zou willen, dus
+hier staat wat er wel en niet is.
 
 De core is **niet de steel van de dumbbell**. In de dumbbell-streng
 (5'-B1c-B2-B1-core-F1c-F2c-F1-3') paart B1c met B1 en F1c met F1; die twee
@@ -265,19 +317,22 @@ De NEB-tool staat er 0–100 nt toe. Wat er wel is:
   al dicht op elkaar — maar het is het beste wat er ligt.
 - **Amplicon-lengte.** Elke nt core zit in het amplicon en wordt elke ronde
   gekopieerd. Dat effect is echt, maar het is niets bijzonders aan de core en
-  het zit al in de amplicon-straf van 0,01/nt.
+  het amplicon heeft zijn eigen band (vrij 145–164 bp).
 
-Daarom straft het programma **pas boven 32 nt** (`core_soft_max`), met
-0,15/nt. Binnen 0–32 nt stuurt het niet, zodat de crRNA-keuze intact blijft.
-Ligt de kleinst mogelijke core al boven die grens — een lange spacer of PAM —
-dan wint die vloer, want daaronder bestaat geen set.
+Daarom stuurt `band_core` **puur op die praktijk**: gratis tot 12 nt (p75), één
+punt op 28 nt (p95), en daarboven loopt het door. Binnen 0–12 nt stuurt het
+niet, want daar is geen lengte aantoonbaar beter dan een andere. Ligt de
+kleinst mogelijke core al boven de band — bij `core`-plaatsing is dat zo — dan
+betaal je dat punt gewoon, want het is een echte afwijking.
 
-Zonder enige straf komt de tophit op een core van 48–60 nt, buiten alles wat
-gepubliceerd is: core-lengte woog dan alleen via het amplicon mee (0,01/nt) en
-verloor daarmee altijd van de crRNA-bonus (0,35 × score). Een tussenversie
-strafte vanaf de **vloer** in plaats van vanaf 32 nt. Dat duwde de tophit op de
-kleinst mogelijke core en kostte op de demo drie van de vier crRNA-plekken,
-zonder dat er iets tegenover stond. Die versie is teruggedraaid.
+Zonder die band komt de tophit op een core van 48–60 nt, buiten alles wat
+gepubliceerd is. Eerdere versies hebben hier twee keer de verkeerde kant
+gekozen: eerst strafte de core helemaal niet (hij woog alleen via een
+amplicon-term van 0,01/nt mee en verloor altijd van de crRNA-bonus van
+0,35 × score), daarna strafte hij vanaf de **vloer**, wat de tophit op de
+kleinst mogelijke core duwde en op de demo drie van de vier crRNA-plekken
+kostte. De band lost beide op zonder een drempel te kiezen die nergens op
+berust.
 
 Prijs die blijft staan: F1c en B1c worden hoe dan ook uit elkaar geduwd, dus
 het amplicon wordt groter dan bij een LAMP zonder crRNA in de core.
@@ -285,8 +340,20 @@ het amplicon wordt groter dan bij een LAMP zonder crRNA in de core.
 ### `loop-replace`
 
 Het crRNA ligt in een loop-regio, over LF of LB heen. **Die ene loop-primer
-laat je weg.** De core hoeft niet te groeien, dus dit geeft het **kortste
-amplicon** — en korter amplificeert sneller.
+laat je weg.**
+
+Hier wordt het LAMP-ontwerp **niet aangepast**: gewoon standaard LAMP, en
+daarna kijken waar een crRNA past. Een eerdere versie eiste dat een van beide
+lussen minstens PAM + langste spacer groot was (`loop_room_any`). Gemeten over
+1500 kandidaten leverde die eis 76 % en 88 % sets met een crRNA-plek op, tegen
+73 % en 83 % zonder — drie tot vijf procentpunt, en daarvoor week het ontwerp
+af van standaard LAMP. Die ruil is het niet waard.
+
+Omdat de core niet hoeft te groeien is dit de plaatsing die **binnen de
+gepubliceerde praktijk** blijft: op een testfragment komt de tophit uit op een
+core van 2–12 nt, F2→F1c van 46–54 nt en een amplicon van 148–160 bp — dezelfde
+orde als de vijf kandidaten die de NEB-tool op dat fragment gaf (core 0–15,
+F2→F1c 43–56, amplicon 136–165).
 
 Prijs: je verliest de versnelling van die loop-primer.
 
@@ -329,18 +396,21 @@ volledige activiteit — dus als dat ene crRNA nat niet werkt, kun je de hele
 set weggooien en opnieuw beginnen.
 
 `min_sites` (webversie: **Minimaal aantal crRNA-opties per set**, CLI:
-`--min-sites`) eist een minimum. Sets die het niet halen vallen af, dus de
-zoeker kiest plekken waar meer PAM-posities in passen; bij `core` groeit de
-core daarvoor zo nodig. Alleen zo nodig: een set die het aantal al haalt
-blijft zo kort als hij is.
+`--min-sites`) eist een minimum. Het is een **filter en niets anders**: het
+LAMP-ontwerp verandert er niet door en de volgorde van de sets ook niet. Er
+vallen alleen sets weg. Je ruilt dus LAMP-kwaliteit in voor reserve, en je
+ziet precies hoeveel aan de score van wat er overblijft.
 
-Wat dat kost, op vijf targets met AapCas12b (TTN, spacer 20):
+Hoe duur dat filter is, gemeten over alle 1500 kandidaten op twee targets:
 
-| gevraagd | core van de tophit | plekken | F2–B2 |
+| | ≥1 plek | ≥2 | ≥3 |
 |---|---|---|---|
-| 1 (standaard) | 25–32 nt | 2–4 | 167–193 bp |
-| 3 | 25–47 nt | 3–4 | 175–200 bp |
-| 5 | 38–48 nt | 4–7 | 178–200 bp |
+| `core` | 67–84 % | 46–62 % | 29 % |
+| `loop-replace` | 73–83 % | 39–52 % | 23–33 % |
+
+Twee derde tot vijf zesde van de sets overleeft `min_sites=1`, en de eerste
+bruikbare set staat vrijwel altijd op plek 1 of 2. Het filter kost je dus
+bijna geen LAMP-kwaliteit; pas vanaf 3 begint het te knijpen.
 
 Is het gevraagde aantal nergens haalbaar, dan zakt het programma terug naar
 het hoogste aantal dat ergens wél gehaald wordt, en meldt dat. Dat gebeurt
@@ -554,9 +624,19 @@ Dat getal van −7,5 is belangrijk. De gangbare vuistregel om 3'-dimeren onder
 wegggooien**. Daarom keurt dit programma er niets op af. Wat het wel doet:
 
 - de waarden bij elke set melden, met het mediaanniveau erbij als ijkpunt;
-- ze meewegen in de score vanaf de mediaan, zodat schonere sets bovenaan komen;
+- ze als volwaardige term in de **LAMP-score** meewegen, met een band van de
+  mediaan (−7,5) tot p5 (−11,4), zodat schonere sets bovenaan komen;
+- naast die ene sterkste ook de **dimeerlast over alle paren** meewegen
+  (gepubliceerd: mediaan −2,2, p5 −3,6 kcal/mol per paar). Eén getal zegt te
+  weinig: een set kan één opvallende dimeer hebben en verder schoon zijn, of
+  overal een beetje plakken;
 - een melding "ongebruikelijk sterk" bij −12 (dimeer) of −7 (haarspeld), de
   p90 van de gepubliceerde praktijk.
+
+Dit gebeurt over de 400 best scorende kandidaten (`duplex_pool`), omdat het
+ongeveer 5 ms per set kost. Eerder gebeurde het pas over de handvol sets die
+na alle andere stappen overbleven — waardoor een set met een sterke dimeer
+alsnog bovenaan kon eindigen zonder dat het meewoog in de keuze.
 
 ## Hoeveel sets zijn er echt?
 
@@ -630,6 +710,8 @@ lampcrispr/report.py    tekstrapport met kaartje, en JSON
 lampcrispr/cli.py       command line
 tests/test_design.py    controles op orientaties, coordinaten en PAM's
 validation/             toetsing aan 41 gepubliceerde primersets
+validation/calibrate.py       rekent de banden van de score opnieuw uit
+validation/score_published.py geeft de score aan gepubliceerde sets
 docs/index.html         webversie (zelfde criteria, in de browser)
 docs/engine.js          JS-port van het algoritme
 docs/worker.js          draait het rekenwerk buiten de UI-thread
@@ -637,6 +719,7 @@ build_single.py         bouwt lampcrispr_single.py uit de losse modules
 ```
 
 De webversie rekent met een JS-port van exact dezelfde logica. Die wordt
-tegen de Python-versie aan gehouden op twaalf scenario's (presets, Mg²⁺,
-verschoven reactietemperatuur, AT-rijk target); alle uitkomsten zijn
-identiek tot op de laatste decimaal.
+tegen de Python-versie aan gehouden op zestien scenario's (beide plaatsingen,
+`min_sites`, andere PAM, Mg²⁺, verschoven reactietemperatuur, twee targets);
+alle uitkomsten zijn identiek tot op de laatste decimaal — posities, scores,
+loop-primers, het aantal crRNA-plekken en de dimeerwaarden.

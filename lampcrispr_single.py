@@ -352,6 +352,29 @@ def read_fasta(path: str) -> list[tuple[str, str, list[str]]]:
 # met onveranderde vensters kiest de zoeker dan 10 graden zwakkere primers
 # zonder dat er iets zichtbaar misgaat. Daarom schuiven de vensters mee met de
 # condities, even hard als de Tm van een representatieve LAMP-primer.
+def band_pen(v: float, vrij_lo: float, vrij_hi: float,
+             rand_lo: float, rand_hi: float, gewicht: float = 1.0) -> float:
+    """Straf met een vlakke bodem.
+
+    Binnen [vrij_lo, vrij_hi] kost de maat niets; op rand_lo of rand_hi kost
+    hij precies `gewicht`, en daarbuiten loopt hij in hetzelfde tempo door.
+    De vrije band is p25-p75 van 41 gepubliceerde sets, de rand p5-p95 (zie
+    validation/calibrate.py).
+
+    Zo stuurt de score niet op een punt maar op een gebied. Een puntoptimum
+    met gewicht 1,0 per graad - wat hier eerder stond - maakte het Tm-verschil
+    tot op 0,1 C belangrijker dan elk ander criterium bij elkaar, terwijl geen
+    enkele studie zegt dat het midden van een venster beter is dan de rand.
+    """
+    if vrij_lo <= v <= vrij_hi:
+        return 0.0
+    if v < vrij_lo:
+        span = vrij_lo - rand_lo
+        return gewicht * (vrij_lo - v) / span if span > 0 else 0.0
+    span = rand_hi - vrij_hi
+    return gewicht * (v - vrij_hi) / span if span > 0 else 0.0
+
+
 REF_OLIGO = "ACGTGACCTGATCGAATCGGTT"   # 22 nt, 50% GC
 
 
@@ -467,9 +490,6 @@ class LampSettings:
     amplicon: tuple[int, int] = (120, 200)    # B2.end - F2.start
     core: tuple[int, int] = (0, 100)          # B1.start - F1.end
     loop_room_any: int = 0    # minstens een loop-regio zo groot (0 = geen eis)
-    loop_room_target: int = 22  # ruimte waar de straf op stuurt; een loop-
-                                # primer van 16 nt haalt het Tm-venster niet,
-                                # dus sturen op len_loop[0] levert niets op
     max_f3_b3: int = 300                      # B3.end - F3.start
 
     # condities voor Tm-berekening
@@ -496,24 +516,68 @@ class LampSettings:
     # sets: daaronder zit 10% van wat aantoonbaar werkt. Melden, niet afkeuren.
     dimer_warn_dg: float = -12.0
     hairpin_warn_dg: float = -7.0
-    dimer_penalty_from: float = -7.5   # mediaan van de gepubliceerde praktijk
-    hairpin_penalty_from: float = -5.2
-    # De core is de regio tussen F1c en B1c. In de dumbbell is dat het
-    # enkelstrengs stuk tussen de twee haarspelden; het is NIET de steel -
-    # de steel is de F1c:F1-duplex, dus de F1c-primer zelf (Huang et al.,
-    # eBioMedicine 2021). Er is geen studie die de F1c-B1c afstand tegen
-    # amplificatiesnelheid meet, en de NEB-tool staat er 0-100 nt toe. Wat
-    # er wel is, is praktijk: over 41 gepubliceerde sets mediaan 8 nt, p95
-    # 28, maximaal 32. Daarom straffen we pas boven die gepubliceerde
-    # bovengrens, niet vanaf de kleinst mogelijke core: binnen 0-32 nt is
-    # geen keuze aantoonbaar beter dan een andere, en de core telt daar al
-    # mee via de amplicon-straf (0,01/nt). Een eerdere versie strafte vanaf
-    # de vloer, wat de tophit op de kleinst mogelijke core dwong en daarmee
-    # de crRNA-keuze terugbracht van vier plekken naar een.
-    core_soft_max: int = 32
-    core_penalty: float = 0.15
+    # Hoeveel van de LAMP-ranglijst nog door de dimeerweging gaat. Dat is te
+    # duur voor duizenden sets (ongeveer 5 ms per set), dus alleen over de
+    # kop van de lijst; de banden hieronder bepalen daar de straf.
+    duplex_pool: int = 400
+    # De core is de regio tussen F1c en B1c: in de dumbbell het enkelstrengs
+    # stuk tussen de twee haarspelden, NIET de steel (dat is de F1c:F1-duplex,
+    # dus de F1c-primer zelf). Geen studie meet de F1c-B1c afstand tegen
+    # amplificatiesnelheid, dus stuurt band_core hieronder puur op de
+    # gepubliceerde praktijk: mediaan 8 nt, p75 12, p95 28, maximaal 32.
     loop_penalty: float = 6.0         # straf per ontbrekende loop-primer
     want_loops: int = 2               # 2 = LF en LB gewenst, 1 = minstens een, 0 = optioneel
+
+    # ---- geijkte banden ------------------------------------------------
+    # (vrij_lo, vrij_hi, rand_lo, rand_hi), zie band_pen hierboven. De
+    # getallen komen uit validation/calibrate.py, dat ze opnieuw uitrekent
+    # over validation/published_sets.json en meldt zodra ze hier afwijken.
+    # Elk gewicht is zo gekozen dat een maat op de rand van de gepubliceerde
+    # praktijk ongeveer een punt kost, zodat de score leest als "op hoeveel
+    # criteria zit deze set aan de rand van wat mensen publiceren".
+    band_tm_outer: tuple = (52.7, 56.7, 51.6, 57.6)
+    band_tm_mid: tuple = (53.2, 57.3, 51.5, 59.9)
+    band_tm_inner: tuple = (57.0, 61.1, 55.8, 62.3)
+    band_tm_loop: tuple = (56.3, 59.1, 54.5, 60.2)
+    w_tm: float = 0.5
+    band_len_outer: tuple = (18.0, 20.0, 17.0, 23.0)
+    band_len_mid: tuple = (19.0, 21.0, 17.1, 24.0)
+    band_len_inner: tuple = (20.2, 23.0, 19.0, 25.0)
+    band_len_loop: tuple = (18.8, 24.0, 17.0, 25.0)
+    w_len: float = 0.25
+    band_gc: tuple = (42.1, 57.1, 33.3, 64.7)
+    w_gc: float = 0.25
+    # F2->F1c op de literatuurmaat: van het 5'-eind van F2 tot het 5'-eind van
+    # de F1c-REGIO op het template. Dat is de 40-60 nt van Eiken. De interne
+    # maat (f2_to_f1 hierboven) loopt tot het verre eind van F1c en blijft het
+    # zoekvenster; deze band is waar de score op stuurt.
+    band_f2f1_f: tuple = (41.0, 54.0, 40.0, 60.0)
+    band_f2f1_b: tuple = (50.0, 60.0, 41.0, 61.0)
+    w_f2f1: float = 1.0
+    band_gap_f: tuple = (0.0, 12.0, 0.0, 19.0)
+    band_gap_b: tuple = (2.0, 12.0, 0.0, 20.0)
+    w_gap: float = 0.5
+    band_loop_room: tuple = (23.0, 37.8, 20.0, 42.0)
+    w_loop_room: float = 0.5
+    band_amplicon: tuple = (145.0, 164.0, 135.0, 179.0)
+    w_amplicon: float = 1.0
+    band_f3b3: tuple = (194.0, 216.0, 187.0, 235.0)
+    w_f3b3: float = 0.5
+    # De core kan niet onder nul en nul is er de beste waarde, dus geen
+    # ondergrens-straf. Boven p75 (12 nt) loopt hij op; op p95 (28) kost hij
+    # een punt. Bij crRNA-in-de-core dwingt de vloer je naar 26-32 nt, en dat
+    # hoort dus ook ongeveer een punt te kosten: het is een echte afwijking
+    # van de praktijk, geen gratis keuze.
+    band_core: tuple = (0.0, 12.0, 0.0, 28.0)
+    w_core: float = 1.0
+    # Dimeren en haarspelden: minder negatief is altijd beter, dus de band
+    # loopt van de mediaan van de praktijk tot 0 en de rand ligt op p5.
+    band_dimer: tuple = (-7.5, 0.0, -11.4, 0.0)
+    w_dimer: float = 0.75
+    band_dimer_load: tuple = (-2.2, 0.0, -3.6, 0.0)
+    w_dimer_load: float = 0.75
+    band_hairpin: tuple = (-5.2, 0.0, -7.8, 0.0)
+    w_hairpin: float = 0.5
 
     def tm_of(self, seq: str) -> float:
         return tm(seq, self.dnac_nM, self.na_mM, self.mg_mM, self.dntp_mM)
@@ -546,12 +610,26 @@ class Oligo:
         return d
 
 
+ROL_VAN = {"F3": "outer", "B3": "outer", "F2": "mid", "B2": "mid",
+           "F1": "inner", "B1": "inner", "LF": "loop", "LB": "loop"}
+
+# De Tm-vensters zoals ze in LampSettings staan, dus voor eventuele zout- of
+# temperatuurcorrectie. Verschilt het meegegeven venster hiervan, dan is dat
+# een verschuiving en schuift de geijkte band evenveel mee.
+_IJK_VENSTER = {"outer": (50.0, 60.0), "mid": (50.0, 60.0),
+                "inner": (54.0, 64.0), "loop": (53.0, 62.0)}
+
+
 def _candidates(seq: str, name: str, strand: str, lengths: tuple[int, int],
                 tm_window: tuple[float, float], st: LampSettings,
                 lo: int = 0, hi: int | None = None) -> list[Oligo]:
     hi = len(seq) if hi is None else hi
     tm_lo, tm_hi = tm_window
-    tm_opt = (tm_lo + tm_hi) / 2 + st.tm_opt_shift
+    # De banden zijn gemeten bij de ijkcondities en bij 65 C. Schuift het
+    # venster (ander zout, andere reactietemperatuur), dan schuift de band
+    # evenveel mee; het midden van het ongeschoven venster is de maatstaf.
+    tm_mid_cal = (_IJK_VENSTER[ROL_VAN[name]][0]
+                  + _IJK_VENSTER[ROL_VAN[name]][1]) / 2
     gc_lo, gc_hi = st.gc
     out: list[Oligo] = []
     for length in range(lengths[0], lengths[1] + 1):
@@ -581,7 +659,16 @@ def _candidates(seq: str, name: str, strand: str, lengths: tuple[int, int],
                     continue
             elif dg3 > st.dg_end_max:
                 continue
-            pen = abs(t - tm_opt) * 1.0 + abs(gc - 50.0) * 0.05
+            rol = ROL_VAN[name]
+            b_tm = getattr(st, "band_tm_" + rol)
+            b_len = getattr(st, "band_len_" + rol)
+            # Het optimum schuift mee met de reactietemperatuur (tm_opt_shift)
+            # en met de zoutconditie, net als het venster zelf.
+            verschuif = (tm_lo + tm_hi) / 2 + st.tm_opt_shift - tm_mid_cal
+            pen = band_pen(t, b_tm[0] + verschuif, b_tm[1] + verschuif,
+                           b_tm[2] + verschuif, b_tm[3] + verschuif, st.w_tm)
+            pen += band_pen(length, *b_len, st.w_len)
+            pen += band_pen(gc, *st.band_gc, st.w_gc)
             sc = max_self_complement(primer, 5)
             if sc:
                 pen += (sc - 4) * 0.8
@@ -676,7 +763,6 @@ def _build_f_half(seq: str, st: LampSettings) -> dict[int, list[HalfSet]]:
                             st.gap_f3_f2, forward=True)
 
     d_lo, d_hi = st.f2_to_f1
-    loop_min = st.loop_room_target
     out: dict[int, list[HalfSet]] = {}
     for e1, f1_list in f1_by_end.items():
         for s2 in range(e1 - d_hi, e1 - d_lo + 1):
@@ -689,7 +775,13 @@ def _build_f_half(seq: str, st: LampSettings) -> dict[int, list[HalfSet]]:
                         continue
                     loop_room = f1.start - f2.end
                     pen = (f1.penalty + f2.penalty + f3.penalty
-                           + max(0, loop_min - loop_room) * 1.00)
+                           + band_pen(loop_room, *st.band_loop_room,
+                                      st.w_loop_room)
+                           # literatuurmaat: 5'-eind F2 tot 5'-eind F1c-regio
+                           + band_pen(f1.start - f2.start, *st.band_f2f1_f,
+                                      st.w_f2f1)
+                           + band_pen(f2.start - f3.end, *st.band_gap_f,
+                                      st.w_gap))
                     out.setdefault(s2, []).append(
                         HalfSet(f3, f2, f1, round(pen, 3)))
     for lst in out.values():
@@ -713,7 +805,6 @@ def _build_b_half(seq: str, st: LampSettings) -> dict[int, list[HalfSet]]:
                             st.gap_f3_f2, forward=False)
 
     d_lo, d_hi = st.f2_to_f1
-    loop_min = st.loop_room_target
     out: dict[int, list[HalfSet]] = {}
     for s1, b1_list in b1_by_start.items():
         for e2 in range(s1 + d_lo, s1 + d_hi + 1):
@@ -726,7 +817,12 @@ def _build_b_half(seq: str, st: LampSettings) -> dict[int, list[HalfSet]]:
                         continue
                     loop_room = b2.start - b1.end
                     pen = (b1.penalty + b2.penalty + b3.penalty
-                           + max(0, loop_min - loop_room) * 1.00)
+                           + band_pen(loop_room, *st.band_loop_room,
+                                      st.w_loop_room)
+                           + band_pen(b2.end - b1.end, *st.band_f2f1_b,
+                                      st.w_f2f1)
+                           + band_pen(b3.start - b2.end, *st.band_gap_b,
+                                      st.w_gap))
                     out.setdefault(e2, []).append(
                         HalfSet(b3, b2, b1, round(pen, 3)))
     for lst in out.values():
@@ -861,7 +957,12 @@ def design(seq: str, st: LampSettings | None = None) -> list[LampSet]:
                                     st, loop_cache)
                     lb = _best_loop(seq, b.inner.end, b.mid.start, "LB", "+",
                                     st, loop_cache)
-                    pen = f.penalty + b.penalty
+                    pen = (f.penalty + b.penalty
+                           + band_pen(b.mid.end - f.mid.start,
+                                      *st.band_amplicon, st.w_amplicon)
+                           + band_pen(b.outer.end - f.outer.start,
+                                      *st.band_f3b3, st.w_f3b3)
+                           + band_pen(core_len, *st.band_core, st.w_core))
                     n_loops = (lf is not None) + (lb is not None)
                     if n_loops < st.want_loops:
                         pen += st.loop_penalty * (st.want_loops - n_loops)
@@ -1463,18 +1564,13 @@ def constrain(lamp_st: LampSettings, cr_st: CrisprSettings,
                               core=(need, max(lamp_st.core[1], need + 30)))
         return lamp_st
 
-    # Loop-plaatsing: een van beide loop-regio's moet groot genoeg zijn.
-    # Het crRNA komt over de loop-primer heen, dus alleen het crRNA zelf
-    # hoeft te passen. De langste spacer is hier de maat: de ruimte moet het
-    # grootst mogelijke crRNA kunnen herbergen.
-    room = len(cr_st.pam) + cr_st.spacer_len[1] + 2
-    lamp_st = replace(lamp_st, loop_room_any=max(lamp_st.loop_room_any, room))
-    # De F2-F1c afstand omvat beide primers plus die loop-ruimte, dus het
-    # Primer Explorer-venster moet mee omhoog; reken met de langste primers,
-    # anders valt elke realistische set buiten het venster.
-    d_need = lamp_st.len_f2[1] + room + lamp_st.len_f1[1]
-    if lamp_st.f2_to_f1[1] < d_need:
-        lamp_st = replace(lamp_st, f2_to_f1=(lamp_st.f2_to_f1[0], d_need))
+    # Loop-plaatsing: hier wordt het LAMP-ontwerp niet aangepast. Een eerdere
+    # versie eiste dat een van beide lussen minstens PAM+spacer groot was
+    # (loop_room_any). Gemeten over 1500 kandidaten leverde die eis 76% en 88%
+    # sets met een crRNA-plek op, tegen 73% en 83% zonder - drie tot vijf
+    # procentpunt, en daarvoor week het ontwerp af van standaard LAMP. Dat is
+    # de ruil niet waard: bij loop-plaatsing ontwerpen we gewoon LAMP en
+    # kijken daarna waar een crRNA past.
     return lamp_st
 
 
@@ -1493,9 +1589,13 @@ def check_duplexes(s: LampSet, st: LampSettings) -> dict:
         buis["LB"] = s.lb.seq
 
     ergste_3p, paar_3p = 0.0, ""
+    last, n_paren = 0.0, 0
     for i, a in enumerate(buis):
         for b in list(buis)[i:]:
             _, p3 = dimer_dg(buis[a], buis[b])
+            n_paren += 1
+            if p3 <= -5.0:
+                last += p3
             if p3 < ergste_3p:
                 ergste_3p, paar_3p = p3, f"{a}+{b}"
     ergste_hp, hp_naam = 0.0, ""
@@ -1504,84 +1604,82 @@ def check_duplexes(s: LampSet, st: LampSettings) -> dict:
         if h < ergste_hp:
             ergste_hp, hp_naam = h, naam
     return {"dimer_dg": round(ergste_3p, 2), "dimer_paar": paar_3p,
+            # De ergste dimeer alleen zegt weinig: gepubliceerde sets zitten
+            # daar mediaan al op -7,5. Wat een set echt onderscheidt is
+            # hoeveel paren er samen aan trekken, dus ook de last per paar.
+            "dimer_last": round(last / n_paren, 2) if n_paren else 0.0,
+            "dimer_paren": n_paren,
             "hairpin_dg": round(ergste_hp, 2), "hairpin_oligo": hp_naam,
             "dimer_waarschuwing": ergste_3p < st.dimer_warn_dg,
             "hairpin_waarschuwing": ergste_hp < st.hairpin_warn_dg}
 
 
+def duplex_penalty(d: dict, st: LampSettings) -> float:
+    """Straf voor dimeren en haarspelden, op de geijkte banden.
+
+    Dit is een onderdeel van de LAMP-score, geen aparte stap achteraf: een set
+    waarvan de oligo's aan elkaar plakken is een slechtere LAMP-set, ook als
+    de Tm's en de afstanden kloppen.
+    """
+    return (band_pen(d["dimer_dg"], *st.band_dimer, st.w_dimer)
+            + band_pen(d["dimer_last"], *st.band_dimer_load, st.w_dimer_load)
+            + band_pen(d["hairpin_dg"], *st.band_hairpin, st.w_hairpin))
+
+
 def _run_once(seq: str, lamp_st: LampSettings, cr_st: CrisprSettings, top: int,
               require_crrna: bool,
               placement: str) -> tuple[list[LampSet], int]:
-    """Ontwerp en rangschik sets; geef ook het gehaalde aantal crRNA-plekken.
+    """Eerst de beste LAMP-sets, daarna pas het crRNA.
 
-    De eis uit `min_sites` wordt na het scoren toegepast, niet tijdens: zo
-    hoeft de hele zoektocht niet opnieuw te draaien als het gevraagde aantal
-    niet haalbaar is. Blijkt dat zo, dan zakt hij hier terug naar het hoogste
-    aantal dat wel ergens gehaald wordt, en meldt de aanroeper dat.
+    De volgorde is bewust: de LAMP-reactie moet werken, en een crRNA-plek is
+    een voorwaarde om een set te mogen tonen - geen reden om een mindere set
+    hoger te zetten. Het crRNA filtert dus wel, maar rangschikt niet.
+
+    Dat was eerder andersom, met gevolgen die je op het target niet zag: de
+    crRNA-bonus bewoog ongeveer 5,5 punt terwijl de hele spreiding in
+    LAMP-kwaliteit over alle kandidaten 0,97 punt was. De set werd daarmee
+    vrijwel volledig door het crRNA gekozen.
+
+    `min_sites` wordt na het ontwerpen toegepast, niet tijdens: zo hoeft de
+    zoektocht niet opnieuw als het gevraagde aantal nergens haalbaar is. Dan
+    zakt hij terug naar het hoogste aantal dat wel ergens gehaald wordt en
+    meldt de aanroeper dat.
     """
     lamp_st = constrain(lamp_st, cr_st, placement)
     allow_core = placement == "core"
     allow_loops = placement != "core"
 
+    # --- 1. LAMP ---------------------------------------------------------
     sets = design(seq, lamp_st)
+    if not sets:
+        return [], max(1, cr_st.min_sites)
 
-    scored: list[tuple[float, LampSet]] = []
+    # --- 2. crRNA-plekken opzoeken en daarop filteren --------------------
     for s in sets:
-        sites = annotate_for_lampset(seq, s, cr_st, allow_loops,
-                                        allow_core)
-        s.crispr = sites
-        s.crispr_best = sites[0] if sites else None
-        if require_crrna and not sites:
-            continue
-        pen = s.penalty
-        # Korter amplificeert sneller, dus binnen het toegestane venster
-        # krijgt een kleiner F2-B2 de voorkeur.
-        pen += (s.b2.end - s.f2.start - lamp_st.amplicon[0]) * 0.01
-        # De core telt hierboven al mee als deel van het amplicon. Daarbovenop
-        # straffen we pas boven de gepubliceerde bovengrens van 32 nt: binnen
-        # dat bereik is geen core-lengte aantoonbaar beter dan een andere, en
-        # door daar niet te sturen blijft de crRNA-keuze intact. Ligt de
-        # kleinst mogelijke core al boven die grens (lange spacer of PAM), dan
-        # wint de vloer, want daaronder bestaat geen set.
-        core_vloer = effective_core_min(cr_st) if placement == "core" else 0
-        core_drempel = max(core_vloer, lamp_st.core_soft_max)
-        pen += max(0, (s.core[1] - s.core[0]) - core_drempel) * lamp_st.core_penalty
-        if sites:
-            pen -= sites[0].score * 0.35
-            # meer bruikbare plekken is een robuuster ontwerp
-            pen -= min(len(sites), 5) * 0.15
-        else:
-            pen += 10.0
-        scored.append((round(pen, 3), s))
+        s.crispr = annotate_for_lampset(seq, s, cr_st, allow_loops,
+                                           allow_core)
+        s.crispr_best = s.crispr[0] if s.crispr else None
 
-    # Pas nu de eis op het aantal crRNA-plekken, en zak terug naar het
-    # hoogste aantal dat ergens haalbaar is.
     gehaald = max(1, cr_st.min_sites)
-    if require_crrna and scored:
-        beschikbaar = max(len(s.crispr) for _, s in scored)
-        gehaald = min(gehaald, beschikbaar)
-        scored = [(p, s) for p, s in scored if len(s.crispr) >= gehaald]
+    bruikbaar = sets
+    if require_crrna:
+        beschikbaar = max((len(s.crispr) for s in sets), default=0)
+        gehaald = max(1, min(gehaald, beschikbaar))
+        bruikbaar = [s for s in sets if len(s.crispr) >= gehaald]
+    if not bruikbaar:
+        return [], gehaald
 
-    scored.sort(key=lambda t: t[0])
-    for pen, s in scored:
-        s.penalty = pen
-
-    # Eerst uitdunnen op plek, zodat elke getoonde set een eigen keuze is en
-    # geen verschoven variant van de vorige.
-    kandidaten = diversify([s for _, s in scored], top * 3,
-                           lamp_st.min_separation)
-
-    # Dimeren en hairpins zijn te duur om over duizenden sets te rekenen, dus
-    # pas hier, over de overgebleven kandidaten; daarna nog een keer sorteren.
-    uit = []
-    for s in kandidaten:
+    # --- 3. De LAMP-score afmaken over de kop van de lijst ---------------
+    # Dimeren en haarspelden horen bij de LAMP-kwaliteit, maar kosten ~5 ms
+    # per set, dus ze gaan alleen over de beste `duplex_pool` kandidaten.
+    pool = bruikbaar[:lamp_st.duplex_pool]
+    for s in pool:
         s.duplex = check_duplexes(s, lamp_st)
-        straf = (max(0.0, -s.duplex["dimer_dg"] + lamp_st.dimer_penalty_from) * 0.25
-                 + max(0.0, -s.duplex["hairpin_dg"] + lamp_st.hairpin_penalty_from) * 0.25)
-        s.penalty = round(s.penalty + straf, 3)
-        uit.append(s)
-    uit.sort(key=lambda x: x.penalty)
-    return uit[:top], gehaald
+        s.penalty = round(s.penalty + duplex_penalty(s.duplex, lamp_st), 3)
+    pool.sort(key=lambda x: x.penalty)
+
+    # --- 4. Uitdunnen op plek, zodat elke getoonde set een eigen keuze is -
+    return diversify(pool, top, lamp_st.min_separation)[:top], gehaald
 
 
 # ======================================================================
@@ -1931,8 +2029,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.placement == "core":
                 core_note = f"  core >= {st2.core[0]} nt voor PAM+protospacer"
             else:
-                core_note = (f"  loop >= {st2.loop_room_any} nt, "
-                             f"F2-F1c tot {st2.f2_to_f1[1]} nt")
+                core_note = "  standaard LAMP-ontwerp, crRNA over LF of LB"
             print(f"\n### {name}  ({len(seq)} nt)  "
                   f"PAM={cr_st.pam} ({cr_st.pam_side}') "
                   f"spacer={cr_st.spacer_len[0]}-{cr_st.spacer_len[1]} nt"

@@ -678,7 +678,7 @@ details.cat > ul { margin: 0 0 8px; }
           <div class="radios">
             <label><input type="radio" name="place" value="core" checked>
               <span>In de core <span class="hint">&mdash; LF en LB blijven bruikbaar</span><button type="button" class="infobtn" data-info="uitleg-core" aria-expanded="false" aria-controls="uitleg-core" title="uitleg">i</button></span></label>
-            <div class="infotext" id="uitleg-core" hidden>De core tussen F1c en B1c wordt groter gemaakt zodat PAM en spacer erin passen. Daar bindt geen enkele primer, dus LF en LB blijven allebei bruikbaar. De prijs: F1c en B1c worden uit elkaar geduwd, dus het amplicon wordt langer. Boven de 32 nt &mdash; de langste core in 41 gepubliceerde sets &mdash; wordt dat bestraft; daarbinnen stuurt het programma niet, want geen enkele studie meet de F1c&ndash;B1c afstand tegen snelheid.</div>
+            <div class="infotext" id="uitleg-core" hidden>De core tussen F1c en B1c moet groot genoeg zijn voor PAM en spacer, dus hier wordt een ondergrens van ongeveer 26 nt afgedwongen. Daar bindt geen enkele primer, dus LF en LB blijven allebei bruikbaar. De prijs is echt: gepubliceerde sets hebben een core van mediaan 8 nt en maximaal 32, dus een core van 26 kost je ongeveer een strafpunt in de LAMP-score. Boven 28 nt loopt dat verder op. Wil je een set die volledig binnen de gepubliceerde praktijk valt, kies dan het crRNA in een lus.</div>
             <label><input type="radio" name="place" value="loop-replace">
               <span>In een loop, primer vervalt <span class="hint">&mdash; kortste amplicon</span><button type="button" class="infobtn" data-info="uitleg-replace" aria-expanded="false" aria-controls="uitleg-replace" title="uitleg">i</button></span></label>
             <div class="infotext" id="uitleg-replace" hidden>Het crRNA ligt over LF of LB heen, dus die ene loop-primer laat je weg. De core hoeft niet te groeien, wat het kortste amplicon oplevert &mdash; en korter amplificeert sneller. De prijs: je levert een loop-primer in, en het crRNA ligt naast de plek waar FIP of BIP elke ronde opnieuw aanhecht.</div>
@@ -691,7 +691,7 @@ details.cat > ul { margin: 0 0 8px; }
             <input type="number" id="minsites" value="1" min="1" max="8" step="1" style="max-width:110px">
           </div>
         </div>
-        <div class="infotext" id="uitleg-minsites" hidden>Een set met maar &eacute;&eacute;n bruikbare crRNA-plek is kwetsbaar: werkt dat ene crRNA nat niet, dan kun je de hele set weggooien. Zet dit hoger en de zoeker kiest sets waar meer PAM-posities in passen. Bij de core-plaatsing groeit de core daarvoor zo nodig, maar alleen zoveel als nodig is &mdash; sets die het aantal al halen blijven zo kort als ze zijn. De prijs is dus een langer amplicon: op vijf testtargets gaat de core bij een eis van 3 van 25&ndash;32 nt naar 25&ndash;47 nt. Lukt het gevraagde aantal nergens, dan zakt het programma terug en meldt dat.</div>
+        <div class="infotext" id="uitleg-minsites" hidden>Een set met maar &eacute;&eacute;n bruikbare crRNA-plek is kwetsbaar: werkt dat ene crRNA nat niet, dan kun je de hele set weggooien. Zet dit hoger en je ziet alleen sets met minstens zoveel plekken. Het is een <em>filter</em>, geen voorkeur: het LAMP-ontwerp verandert er niet door en de volgorde van de sets ook niet &mdash; er vallen alleen sets af. Je ruilt dus LAMP-kwaliteit in voor reserve, en je ziet precies hoeveel aan de score. Lukt het gevraagde aantal nergens, dan zakt het programma terug en meldt dat.</div>
 
         </div>
 
@@ -783,6 +783,21 @@ details.cat > ul { margin: 0 0 8px; }
         <div class="foot-cats">
 
           <details class="cat">
+            <summary>Hoe de sets gerangschikt worden<span class="cat-gist">eerst LAMP, dan pas het crRNA</span></summary>
+            <p class="doet">Wel</p>
+            <ul>
+              <li><strong>De LAMP-reactie staat op 1.</strong> Eerst worden de beste LAMP-sets gezocht op puur LAMP-criteria. Daarna wordt per set gekeken waar een crRNA past. Sets zonder bruikbare plek vallen af, maar het crRNA bepaalt niet welke set beter is.</li>
+              <li><strong>De score telt afwijkingen van de gepubliceerde praktijk.</strong> Elk criterium &mdash; Tm, lengte, GC, F2&rarr;F1c, de gaten naar F3/B3, de lusruimte, amplicon, F3&ndash;B3, core, dimeren, haarspelden &mdash; heeft een vrije band (p25&ndash;p75 van 41 gepubliceerde sets) waarbinnen het niets kost. Op de rand van de praktijk (p5/p95) kost het ongeveer een punt, daarbuiten meer. Een score van 0 betekent dus: elk criterium binnen de band. Ter vergelijking: de 41 gepubliceerde sets scoren zelf mediaan 4,7.</li>
+              <li>Die banden komen uit een meting, niet uit een vuistregel. <span class="mono">validation/calibrate.py</span> rekent ze opnieuw uit en meldt het zodra de waarden in de code ervan afwijken.</li>
+            </ul>
+            <p class="doetniet">Niet</p>
+            <ul>
+              <li><strong>Geen voorkeur voor het midden van een venster.</strong> Een eerdere versie mikte per primer op het venstermidden met een straf van 1,0 per graad. Daardoor werd een Tm-verschil van 0,1 &deg;C belangrijker dan alle andere criteria bij elkaar: de hele spreiding in LAMP-kwaliteit over alle kandidaten was 0,97 punt, terwijl een primer 2 &deg;C van het midden al 2,0 punt kostte. Geen enkele studie zegt dat het midden beter is dan de rand.</li>
+              <li><strong>Het crRNA telt niet mee in de score.</strong> Dat deed het wel, en zwaar: de crRNA-bonus bewoog ongeveer 5,5 punt tegen 0,97 punt LAMP-kwaliteit, dus de set werd in de praktijk door het crRNA gekozen en niet door de LAMP-criteria.</li>
+            </ul>
+          </details>
+
+          <details class="cat">
             <summary>Tm en reactiecondities<span class="cat-gist">nearest-neighbour, vensters schuiven mee met het zout</span></summary>
             <p class="doet">Wel</p>
             <ul>
@@ -808,14 +823,15 @@ details.cat > ul { margin: 0 0 8px; }
           </details>
 
           <details class="cat">
-            <summary>Dimeren en haarspelden<span class="cat-gist">gemeld en meegewogen, niet afgekeurd</span></summary>
+            <summary>Dimeren en haarspelden<span class="cat-gist">wegen mee in de LAMP-score, keuren niet af</span></summary>
             <p class="doet">Wel</p>
             <ul>
               <li>&Delta;G37 van de best passende uitlijning, met dezelfde nearest-neighbour stapelingsenergie&euml;n als de Tm. Dimeren waar een 3'-eind in zit worden apart gerapporteerd, want die kunnen verlengd worden.</li>
+              <li>Ze worden berekend over de 400 best scorende kandidaten en tellen daar mee in de LAMP-score. Eerder gebeurde dat pas over de handvol sets die overbleven, waardoor een set met een sterke dimeer alsnog bovenaan kon eindigen.</li>
             </ul>
             <p class="doetniet">Niet</p>
             <ul>
-              <li>Geen harde afwijzing. Het weegt mee in de score zodat schonere sets bovenaan komen: op de drempels die vaak geadviseerd worden (&minus;5 tot &minus;6 kcal/mol) zou ~90 % van de gepubliceerde, werkende sets afvallen.</li>
+              <li>Geen harde afwijzing. Het weegt mee in de LAMP-score zodat schonere sets bovenaan komen: op de drempels die vaak geadviseerd worden (&minus;5 tot &minus;6 kcal/mol) zou ~90 % van de gepubliceerde, werkende sets afvallen. De band loopt vanaf de mediaan van de praktijk (&minus;7,5 kcal/mol voor de ergste 3'-dimeer) tot p5 (&minus;11,4). Naast die ergste telt ook de dimeerlast over alle paren mee, want &eacute;&eacute;n getal zegt te weinig.</li>
               <li>Het model telt alleen aaneengesloten paringen; bulges, interne loops en mismatch-parameters zitten er niet in.</li>
             </ul>
           </details>
@@ -834,10 +850,10 @@ details.cat > ul { margin: 0 0 8px; }
             <p class="doet">Wel</p>
             <ul>
               <li>Afstands- en Tm-criteria volgen de Primer Explorer-conventies; het F2&ndash;F1c venster is geijkt op 41 gepubliceerde sets.</li>
-              <li><strong>Twee meetlatten.</strong> De literatuurnorm van 40&ndash;60 nt is gemeten van 5'-eind tot 5'-eind; wij rekenen intern tot het verre eind van F1c, en dan is hetzelfde criterium 55&ndash;90 nt. Per set staan beide getallen, met een driehoekje zodra een maat buiten de gepubliceerde praktijk valt.</li>
+              <li><strong>Twee meetlatten.</strong> De literatuurnorm van 40&ndash;60 nt loopt van het 5'-eind van F2 tot het 5'-eind van de F1c-<em>regio</em> op het template; wij rekenen intern tot het verre eind van F1c, en dan is hetzelfde criterium 55&ndash;90 nt. De score stuurt op de literatuurmaat (vrij 41&ndash;54 nt, rand 40 en 60), de interne maat begrenst alleen de zoekruimte. Per set staan beide getallen, met een driehoekje zodra een maat buiten de gepubliceerde praktijk valt.</li>
               <li><strong>Twee plekken voor het crRNA, niet drie.</strong> In de core, of in een loop over de loop-primer heen. Een derde optie &mdash; naast de loop-primer, met beide primers behouden &mdash; is vervallen: om ze naast elkaar te laten passen liep de loop op tot 75&ndash;83 nt van 5'-eind tot 5'-eind, tegen de 40&ndash;60 nt van Eiken en een p95 van 60 in 41 gepubliceerde sets, en ze gaf daarbij de minste crRNA-plekken van de drie.</li>
               <li><strong>Je kunt reserve-crRNA&#39;s eisen.</strong> Met <em>Minimaal aantal crRNA-opties per set</em> vallen sets af die er te weinig hebben, zodat je niet met &eacute;&eacute;n kandidaat achterblijft als die nat niet werkt. De core groeit daarvoor zo nodig, maar alleen waar het nodig is. Lukt het gevraagde aantal nergens, dan zakt het programma terug en meldt dat.</li>
-              <li><strong>De core blijft onder de 32 nt.</strong> Dat is de gepubliceerde bovengrens: over 41 sets is de core tussen F1c en B1c mediaan 8 nt, p95 28, maximaal 32, en 28 van de 41 zitten op &le; 10 nt. Elk nt boven de 32 kost 0,15 strafpunt; daarbinnen stuurt het programma niet, zodat er crRNA-plekken overblijven om uit te kiezen. Elke nt core telt daar bovenop mee in het amplicon (0,01/nt), dus korter wint nog steeds, maar zacht.</li>
+              <li><strong>De core volgt de gepubliceerde praktijk.</strong> Over 41 sets is de core tussen F1c en B1c mediaan 8 nt, p75 12, p95 28 en maximaal 32; 28 van de 41 zitten op &le; 10 nt. Tot 12 nt kost hij niets, op 28 nt kost hij een punt en daarboven loopt hij door. Kies je het crRNA in de core, dan dwingt de vloer je naar ongeveer 26 nt en kost dat dus ook ongeveer een punt &mdash; dat is geen boete maar een eerlijke prijs, want het is een echte afwijking van wat werkt.</li>
             </ul>
             <p class="doetniet">Niet</p>
             <ul>
@@ -965,7 +981,15 @@ details.cat > ul { margin: 0 0 8px; }
   }
 
   function readCrispr() {
-    var st = E.crisprDefaults();
+    /* Begin bij het gekozen enzym, niet bij de standaardwaarden. De velden in
+       het formulier dekken maar een deel van de instellingen: pam_prefer,
+       seed_len en vooral scaffold_is_repeat staan er niet in. Startten we bij
+       crisprDefaults(), dan bleef scaffold_is_repeat op true staan - de regel
+       die hoort bij de korte direct repeat van Cas12a - en werd die ook op een
+       Cas12b-sgRNA van 91 nt toegepast. Dat keurde plekken af die prima zijn,
+       en de ATTN-voorkeur van Cas12b werd nooit gebruikt. */
+    var ez = $('enzyme').value;
+    var st = (ez && E.ENZYMES[ez]) ? E.crisprForEnzyme(ez) : E.crisprDefaults();
     st.pam = String($('pam').value).toUpperCase().replace(/[^ACGTURYSWKMBDHVN]/g, '') || 'NTTN';
     st.pam_side = parseInt($('pamside').value, 10);
     var lo = int('spmin', 20), hi = int('spmax', 23);
@@ -1261,7 +1285,7 @@ details.cat > ul { margin: 0 0 8px; }
     left.appendChild(el('h2', null, 'Set ' + (idx + 1)));
     var stats = el('div', 'stats');
     stats.innerHTML =
-      '<span title="lagere score is beter">score <b>' + s.penalty.toFixed(2) + '</b></span>' +
+      '<span title="LAMP-score: hoeveel deze set afwijkt van de gepubliceerde praktijk. 0 = overal binnen de band. Het crRNA telt hier niet in mee.">LAMP-score <b>' + s.penalty.toFixed(2) + '</b></span>' +
       '<span>F3&ndash;B3 <b>' + (off(s.amplicon[0]) + 1) + '&ndash;' + off(s.amplicon[1]) + '</b> (' + (s.amplicon[1] - s.amplicon[0]) + ' bp)</span>' +
       '<span>F2&ndash;B2 <b>' + (s.b2.end - s.f2.start) + ' bp</b></span>' +
       // De literatuur meet F2->F1c van 5'-eind tot 5'-eind (norm 40-60 nt);

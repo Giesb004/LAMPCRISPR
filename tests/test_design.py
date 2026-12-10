@@ -479,57 +479,83 @@ def test_core_vloer_is_kortste_spacer():
     assert st.core[0] == 26, st.core
 
 
-def test_core_straf_houdt_de_tophit_binnen_de_praktijk():
-    """Zonder straf wint een core van 48-60 nt; met straf blijft hij onder 32.
+def test_core_band_houdt_de_tophit_binnen_de_praktijk():
+    """Zonder de core-band wint een lange core; met de band blijft hij kort.
 
-    De core-lengte woog eerder alleen mee via de amplicon-straf (0,01/nt) en
-    verloor daarmee altijd van de crRNA-bonus (0,35 x score).
+    De core woog eerder alleen mee via een amplicon-straf van 0,01/nt en
+    verloor daarmee altijd van de crRNA-bonus. Nu stuurt band_core op de
+    gepubliceerde praktijk (mediaan 8 nt, p75 12, p95 28, max 32).
     """
-    zonder = run(SEQ, replace(LampSettings(), core_penalty=0.0),
-                 cr.Settings(), top=5)
+    zonder = run(SEQ, replace(LampSettings(), w_core=0.0), cr.Settings(), top=5)
     met = run(SEQ, LampSettings(), cr.Settings(), top=5)
     assert zonder and met
     kort = lambda sets: sets[0].core[1] - sets[0].core[0]   # noqa: E731
-    assert kort(zonder) > 40, kort(zonder)
-    # de tophit valt binnen de gepubliceerde praktijk (max 32 nt)
-    assert kort(met) <= 32, kort(met)
-    # De straf verbiedt een lange core niet, hij laat hem verliezen: verderop
-    # in de lijst mag een ruimere core staan, maar niet de 48-60 nt die er
-    # zonder straf bovenaan stond.
-    for s in met:
-        assert s.core[1] - s.core[0] <= 40, s.core
+    assert kort(met) <= kort(zonder), (kort(met), kort(zonder))
+    # De tophit valt binnen de gepubliceerde praktijk. Bij crRNA-in-de-core
+    # dwingt de vloer je omhoog, dus de bovengrens is de vloer zelf als die
+    # hoger ligt dan de 32 nt van de praktijk.
+    from lampcrispr.pipeline import effective_core_min
+    grens = max(32, effective_core_min(cr.Settings()))
+    assert kort(met) <= grens, kort(met)
 
 
-def test_core_straf_bijt_pas_boven_de_gepubliceerde_bovengrens():
-    """Binnen 0-32 nt stuurt de straf niet, want daar is niets aantoonbaar beter.
+def test_core_band_bijt_pas_boven_de_gepubliceerde_praktijk():
+    """Binnen 0-12 nt kost de core niets; daarboven loopt hij lineair op.
 
-    De eerdere versie strafte vanaf de kleinst mogelijke core en duwde de
-    tophit daarmee op de vloer, wat de crRNA-keuze terugbracht van vier
-    plekken naar een. Niets in de literatuur onderbouwt die voorkeur: de
-    F1c-B1c afstand is nergens tegen snelheid gemeten en de NEB-tool staat
-    er 0-100 nt toe.
+    De band is p75 en p95 van 41 gepubliceerde sets. Binnen de vrije band is
+    geen core-lengte aantoonbaar beter dan een andere - de F1c-B1c afstand is
+    nergens tegen amplificatiesnelheid gemeten en de NEB-tool staat er
+    0-100 nt toe - dus daar stuurt de score niet.
     """
-    grens = LampSettings().core_soft_max
-    assert grens == 32
+    from lampcrispr.design import band_pen
+    st = LampSettings()
+    assert st.band_core == (0.0, 12.0, 0.0, 28.0)
+    for kort in (0, 5, 8, 12):
+        assert band_pen(kort, *st.band_core, st.w_core) == 0.0, kort
+    # op p95 kost hij precies het gewicht, en daarboven loopt hij door
+    assert band_pen(28, *st.band_core, st.w_core) == pytest.approx(st.w_core)
+    assert band_pen(40, *st.band_core, st.w_core) > st.w_core
+    # monotoon stijgend buiten de band
+    waarden = [band_pen(x, *st.band_core, st.w_core) for x in range(12, 60)]
+    assert waarden == sorted(waarden)
 
-    # Een drempel boven elke voorkomende core is hetzelfde als geen straf.
-    ruim = run(SEQ, replace(LampSettings(), core_soft_max=200),
-               cr.Settings(), top=5)
-    geen = run(SEQ, replace(LampSettings(), core_penalty=0.0),
-               cr.Settings(), top=5)
-    assert [s.penalty for s in ruim] == [s.penalty for s in geen]
 
-    # En vanaf de vloer straffen levert het oude, strakkere gedrag op.
-    vanaf_vloer = run(SEQ, replace(LampSettings(), core_soft_max=0),
-                      cr.Settings(), top=5)
-    assert vanaf_vloer
-    nu = run(SEQ, LampSettings(), cr.Settings(), top=5)
-    assert nu
-    vloer_core = vanaf_vloer[0].core[1] - vanaf_vloer[0].core[0]
-    nu_core = nu[0].core[1] - nu[0].core[0]
-    assert vloer_core <= nu_core <= grens, (vloer_core, nu_core)
-    # Het punt van de verruiming: er sneuvelen geen crRNA-plekken meer.
-    assert len(nu[0].crispr) >= len(vanaf_vloer[0].crispr)
+def test_crrna_filtert_maar_rangschikt_niet():
+    """Het aantal crRNA-plekken mag de volgorde van de sets niet bepalen.
+
+    Dat was eerder wel zo, en zwaar: de crRNA-bonus bewoog ongeveer 5,5 punt
+    terwijl de hele spreiding in LAMP-kwaliteit 0,97 punt was. De getoonde
+    score moet nu exact de LAMP-score zijn - geen aftrek voor een mooi crRNA.
+    """
+    from lampcrispr.design import design
+    from lampcrispr.pipeline import check_duplexes, duplex_penalty
+    st = LampSettings()
+    sets = run(SEQ, st, cr.Settings(), top=5)
+    assert sets
+    kaart = {(d.f2.start, d.f1.end, d.b1.start, d.b2.end): d
+             for d in design(SEQ, constrain(st, cr.Settings(), "core"))}
+    for s in sets:
+        d = kaart[(s.f2.start, s.f1.end, s.b1.start, s.b2.end)]
+        verwacht = round(d.penalty + duplex_penalty(check_duplexes(s, st), st), 3)
+        assert s.penalty == verwacht, (s.penalty, verwacht)
+    # En een set met meer plekken staat niet automatisch hoger.
+    assert any(a.penalty <= b.penalty and len(a.crispr) < len(b.crispr)
+               for a, b in zip(sets, sets[1:])) or \
+           len({len(x.crispr) for x in sets}) == 1
+
+
+def test_lus_plaatsing_past_het_lamp_ontwerp_niet_aan():
+    """Bij loop-plaatsing ontwerpen we gewoon LAMP.
+
+    De eerdere eis dat een van beide lussen minstens PAM+spacer groot moest
+    zijn (loop_room_any) leverde gemeten 3 tot 5 procentpunt meer sets met een
+    crRNA-plek op, en week daarvoor af van standaard LAMP-ontwerp.
+    """
+    basis = LampSettings()
+    uit = constrain(basis, cr.Settings(), "loop-replace")
+    assert uit.loop_room_any == basis.loop_room_any == 0
+    assert uit.f2_to_f1 == basis.f2_to_f1
+    assert uit.core == basis.core
 
 
 def test_min_sites_levert_meer_crrna_opties():
@@ -547,20 +573,25 @@ def test_min_sites_levert_meer_crrna_opties():
         assert len(drie[0].crispr) >= len(een[0].crispr)
 
 
-def test_min_sites_groeit_de_core_alleen_waar_het_nodig_is():
-    """Haalt een set het aantal al, dan hoeft hij niet langer te worden."""
+def test_min_sites_is_een_filter_en_verandert_het_ontwerp_niet():
+    """Meer reserve-crRNA's vragen mag het LAMP-ontwerp niet aanpassen.
+
+    Eerder groeide de core mee om aan de wens te voldoen. Nu is min_sites een
+    filter over dezelfde ranglijst: elke set die eruit komt, komt ook met
+    min_sites=1 uit de zoeker, met exact dezelfde score.
+    """
     from lampcrispr.pipeline import run_with_notes
     een, _ = run_with_notes(SEQ, LampSettings(),
-                            replace(cr.Settings(), min_sites=1), top=1)
-    assert een
-    n = len(een[0].crispr)
-    if n < 2:
-        pytest.skip("tophit heeft er maar een; dan valt er niets te toetsen")
-    zelfde, _ = run_with_notes(SEQ, LampSettings(),
-                               replace(cr.Settings(), min_sites=n), top=1)
-    assert zelfde
-    assert (zelfde[0].core[1] - zelfde[0].core[0]
-            == een[0].core[1] - een[0].core[0])
+                            replace(cr.Settings(), min_sites=1), top=20)
+    twee, _ = run_with_notes(SEQ, LampSettings(),
+                             replace(cr.Settings(), min_sites=2), top=20)
+    assert een and twee
+    sleutel = lambda s: (s.f2.start, s.f1.end, s.b1.start, s.b2.end)  # noqa: E731
+    scores = {sleutel(s): s.penalty for s in een}
+    for s in twee:
+        assert len(s.crispr) >= 2, s.crispr
+        if sleutel(s) in scores:
+            assert scores[sleutel(s)] == s.penalty, sleutel(s)
 
 
 def test_min_sites_zakt_terug_en_meldt_dat():
@@ -575,11 +606,9 @@ def test_min_sites_zakt_terug_en_meldt_dat():
 def test_core_straf_raakt_lus_plaatsing_niet():
     """In een lus hoeft de core niet te groeien, dus hij blijft vanzelf klein.
 
-    De vloer is hier nul, dus de drempel is de gepubliceerde bovengrens van
-    32 nt en de straf doet niets; wat de core klein houdt is de amplicon-straf
-    van 0,01/nt. Daarvoor stond hier <= 8 nt, toen de straf nog vanaf nul
-    rekende; die grens is losgelaten omdat de straf zelf is teruggebracht,
-    niet omdat de uitkomst tegenviel.
+    De vloer is hier nul, dus band_core rekent gewoon vanaf de gepubliceerde
+    praktijk: gratis tot 12 nt, een punt op 28 en daarboven oplopend. De
+    bovengrens van 32 hieronder is de gepubliceerde maximumwaarde.
     """
     for plaatsing in ("loop-replace",):
         sets = run(SEQ, LampSettings(), cr.Settings(), top=3,
@@ -639,7 +668,7 @@ def test_f1c_met_zwak_drieprime_eind_mag_meedoen():
 
 
 def test_webversie_rekent_de_core_hetzelfde():
-    """De core-vloer en de core-straf zitten buiten design(), dus apart toetsen."""
+    """De core-vloer zit buiten design(), dus apart toetsen tegen de webversie."""
     import json
     import shutil
     import subprocess
@@ -649,14 +678,14 @@ def test_webversie_rekent_de_core_hetzelfde():
         return
     wortel = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     gevallen = [{"placement": "core"},
-                {"placement": "core", "core_penalty": 0.0},
+                {"placement": "core", "w_core": 0.0},
                 {"placement": "loop-replace"}]
     script = (
         "const E=require('%s/docs/engine.js');"
         "const g=%s;const seq=%s;"
         "console.log(JSON.stringify(g.map(function(c){"
         "var st=E.lampDefaults();"
-        "if(c.core_penalty!==undefined)st.core_penalty=c.core_penalty;"
+        "if(c.w_core!==undefined)st.w_core=c.w_core;"
         "var cs=E.crisprDefaults();"
         "var r=E.runWithNotes(seq,{lamp:st,crispr:cs,top:3,"
         "placement:c.placement});"
@@ -669,8 +698,8 @@ def test_webversie_rekent_de_core_hetzelfde():
         return
     for geval, js in zip(gevallen, json.loads(r.stdout)):
         st = LampSettings()
-        if "core_penalty" in geval:
-            st = replace(st, core_penalty=geval["core_penalty"])
+        if "w_core" in geval:
+            st = replace(st, w_core=geval["w_core"])
         sets = run(SEQ, st, cr.Settings(), top=3,
                    placement=geval["placement"])
         assert js["vloer"] == effective_core_min(cr.Settings()), geval
@@ -781,3 +810,52 @@ def test_webversie_rekent_crrna_hetzelfde():
                 s.gc, s.scaffold_pair, s.scaffold_pair_seed, s.score]
                for s in sites[:5]]
         assert js["uit"] == mij, (naam, js["uit"], mij)
+
+
+def test_de_score_zet_gepubliceerde_sets_niet_buitenspel():
+    """De enige harde ijking die we hebben: sets die aantoonbaar werken.
+
+    De LAMP-score hoort te zeggen hoe goed een set is. Dat is niet te toetsen
+    zonder iets dat werkt, dus toetsen we tegen de 41 gepubliceerde sets: hun
+    score moet in dezelfde orde liggen als wat de zoeker zelf oplevert, niet
+    tien keer hoger. De cijfers zelf komen uit validation/score_published.py.
+    """
+    import json
+    wortel = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    pad = os.path.join(wortel, "validation", "published_sets.json")
+    if not os.path.exists(pad):
+        pytest.skip("validation/published_sets.json ontbreekt")
+    sys.path.insert(0, os.path.join(wortel, "validation"))
+    from score_published import score                     # noqa: E402
+    st = LampSettings()
+    scores = sorted(s for s, _ in
+                    filter(None, (score(p, st) for p in json.load(open(pad)))))
+    assert len(scores) >= 35, len(scores)
+    mediaan = scores[len(scores) // 2]
+    # Ter vergelijking: onze eigen tophits op de testsequentie.
+    eigen = run(SEQ, st, cr.Settings(), top=3)[0].penalty
+    assert mediaan < 10.0, mediaan
+    assert eigen <= mediaan + 2.0, (eigen, mediaan)
+    # En geen enkele term mag in zijn eentje de score opmaken.
+    _, termen = score(json.load(open(pad))[0], st)
+    assert max(termen.values(), default=0.0) < 6.0, termen
+
+
+def test_cas12b_preset_zet_de_cas12a_repelregel_uit():
+    """Een Cas12b-sgRNA is geen direct repeat, dus de seed-regel geldt er niet.
+
+    Die regel komt van Creutzburg et al. (NAR 2020) en gaat over de korte
+    direct repeat van Cas12a. Een preset moet hem dus uitzetten - en wie een
+    enzym kiest moet de preset krijgen, niet de standaardwaarden. De webversie
+    deed dat laatste niet: readCrispr() begon bij crisprDefaults() en nam
+    alleen de velden over die in het formulier staan, zodat een Cas12b-run met
+    de Cas12a-regel draaide en plekken verloor.
+    """
+    a = cr.Settings.for_enzyme("lbcas12a")
+    b = cr.Settings.for_enzyme("aapcas12b")
+    assert a.scaffold_is_repeat is True
+    assert b.scaffold_is_repeat is False
+    assert b.pam_prefer == "ATTN"
+    # en het verschil is niet cosmetisch: het scheelt bruikbare plekken
+    streng = replace(b, scaffold_is_repeat=True)
+    assert len(cr.find_sites(SEQ, b)) >= len(cr.find_sites(SEQ, streng))

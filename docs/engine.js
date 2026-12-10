@@ -311,8 +311,7 @@
        * op alle primers zou 8 van de 41 sets wegstrepen. */
       dg_end5_max: -4.0,
       f2_to_f1: [55, 90], gap_f3_f2: [0, 60], amplicon: [120, 200],
-      core: [0, 100], max_f3_b3: 300, loop_room_any: 0,
-      loop_room_target: 22, dedupe_grid: 4,
+      core: [0, 100], max_f3_b3: 300, loop_room_any: 0, dedupe_grid: 4,
       dnac_nM: 250.0, na_mM: 50.0, mg_mM: 0.0, dntp_mM: 0.0,
       /* De condities waarbij de Tm-vensters hierboven geijkt zijn; wijkt de
        * reactie hiervan af, dan schuiven de vensters mee (zie saltShift). */
@@ -322,17 +321,43 @@
       /* p90 over 41 gepubliceerde sets: daaronder zit 10% van wat aantoonbaar
        * werkt. Melden, niet afkeuren. */
       dimer_warn_dg: -12.0, hairpin_warn_dg: -7.0,
-      dimer_penalty_from: -7.5, hairpin_penalty_from: -5.2,
-      /* De core is de regio tussen F1c en B1c. In de dumbbell is dat het
-       * enkelstrengs stuk tussen de twee haarspelden; het is NIET de steel -
-       * de steel is de F1c:F1-duplex, dus de F1c-primer zelf (Huang et al.,
-       * eBioMedicine 2021). Er is geen studie die de F1c-B1c afstand tegen
-       * amplificatiesnelheid meet, en de NEB-tool staat er 0-100 nt toe. Wat
-       * er wel is, is praktijk: over 41 gepubliceerde sets mediaan 8 nt, p95
-       * 28, maximaal 32. Daarom straffen we pas boven die gepubliceerde
-       * bovengrens, niet vanaf de kleinst mogelijke core. */
-      core_soft_max: 32,
-      core_penalty: 0.15,
+      /* Hoeveel van de LAMP-ranglijst nog door de dimeerweging gaat; dat is
+       * te duur voor duizenden sets (~5 ms per set). */
+      duplex_pool: 400,
+      /* Geijkte banden: [vrijLo, vrijHi, randLo, randHi], zie bandPen.
+       * Uitgerekend door validation/calibrate.py over 41 gepubliceerde sets;
+       * die meldt het zodra deze waarden ervan afwijken. */
+      band_tm_outer: [52.7, 56.7, 51.6, 57.6],
+      band_tm_mid: [53.2, 57.3, 51.5, 59.9],
+      band_tm_inner: [57.0, 61.1, 55.8, 62.3],
+      band_tm_loop: [56.3, 59.1, 54.5, 60.2],
+      w_tm: 0.5,
+      band_len_outer: [18.0, 20.0, 17.0, 23.0],
+      band_len_mid: [19.0, 21.0, 17.1, 24.0],
+      band_len_inner: [20.2, 23.0, 19.0, 25.0],
+      band_len_loop: [18.8, 24.0, 17.0, 25.0],
+      w_len: 0.25,
+      band_gc: [42.1, 57.1, 33.3, 64.7], w_gc: 0.25,
+      /* F2->F1c op de literatuurmaat: 5'-eind F2 tot 5'-eind van de
+       * F1c-REGIO op het template. Dat is de 40-60 nt van Eiken. */
+      band_f2f1_f: [41.0, 54.0, 40.0, 60.0],
+      band_f2f1_b: [50.0, 60.0, 41.0, 61.0],
+      w_f2f1: 1.0,
+      band_gap_f: [0.0, 12.0, 0.0, 19.0],
+      band_gap_b: [2.0, 12.0, 0.0, 20.0],
+      w_gap: 0.5,
+      band_loop_room: [23.0, 37.8, 20.0, 42.0], w_loop_room: 0.5,
+      band_amplicon: [145.0, 164.0, 135.0, 179.0], w_amplicon: 1.0,
+      band_f3b3: [194.0, 216.0, 187.0, 235.0], w_f3b3: 0.5,
+      band_core: [0.0, 12.0, 0.0, 28.0], w_core: 1.0,
+      band_dimer: [-7.5, 0.0, -11.4, 0.0], w_dimer: 0.75,
+      band_dimer_load: [-2.2, 0.0, -3.6, 0.0], w_dimer_load: 0.75,
+      band_hairpin: [-5.2, 0.0, -7.8, 0.0], w_hairpin: 0.5,
+      /* De core is de regio tussen F1c en B1c: het enkelstrengs stuk tussen
+       * de twee haarspelden, NIET de steel (dat is de F1c:F1-duplex, dus de
+       * F1c-primer zelf). Geen studie meet de F1c-B1c afstand tegen
+       * amplificatiesnelheid, dus stuurt band_core puur op de gepubliceerde
+       * praktijk: mediaan 8 nt, p75 12, p95 28, maximaal 32. */
       loop_penalty: 6.0, want_loops: 2
     };
   }
@@ -417,11 +442,44 @@
     };
   }
 
+  /* Straf met een vlakke bodem: binnen [vrijLo, vrijHi] kost de maat niets,
+   * op randLo/randHi kost hij precies `gewicht`, en daarbuiten loopt hij in
+   * hetzelfde tempo door. De vrije band is p25-p75 van 41 gepubliceerde sets,
+   * de rand p5-p95 (validation/calibrate.py). Zo stuurt de score op een
+   * gebied in plaats van op een punt. */
+  function bandPen(v, vrijLo, vrijHi, randLo, randHi, gewicht) {
+    if (gewicht === undefined) gewicht = 1.0;
+    if (vrijLo <= v && v <= vrijHi) return 0.0;
+    var span;
+    if (v < vrijLo) {
+      span = vrijLo - randLo;
+      return span > 0 ? gewicht * (vrijLo - v) / span : 0.0;
+    }
+    span = randHi - vrijHi;
+    return span > 0 ? gewicht * (v - vrijHi) / span : 0.0;
+  }
+  function bandOf(b, v, gewicht) {
+    return bandPen(v, b[0], b[1], b[2], b[3], gewicht);
+  }
+
+  var ROL_VAN = { F3: 'outer', B3: 'outer', F2: 'mid', B2: 'mid',
+                  F1: 'inner', B1: 'inner', LF: 'loop', LB: 'loop' };
+  /* De Tm-vensters zoals ze in de instellingen staan, dus voor zout- of
+   * temperatuurcorrectie. Verschilt het meegegeven venster hiervan, dan is
+   * dat een verschuiving en schuift de geijkte band evenveel mee. */
+  var IJK_VENSTER = { outer: [50.0, 60.0], mid: [50.0, 60.0],
+                      inner: [54.0, 64.0], loop: [53.0, 62.0] };
+
   function candidates(seq, name, strand, lengths, tmWindow, st, lo, hi) {
     lo = lo === undefined ? 0 : lo;
     hi = hi === undefined ? seq.length : hi;
     var tmLo = tmWindow[0], tmHi = tmWindow[1];
-    var tmOpt = (tmLo + tmHi) / 2 + (st.tm_opt_shift || 0);
+    var rol = ROL_VAN[name];
+    var bTm = st['band_tm_' + rol], bLen = st['band_len_' + rol];
+    /* De banden zijn gemeten bij de ijkcondities en bij 65 C; schuift het
+     * venster, dan schuift de band evenveel mee. */
+    var tmMidCal = (IJK_VENSTER[rol][0] + IJK_VENSTER[rol][1]) / 2;
+    var verschuif = (tmLo + tmHi) / 2 + (st.tm_opt_shift || 0) - tmMidCal;
     var gcLo = st.gc[0], gcHi = st.gc[1];
     var out = [];
     for (var length = lengths[0]; length <= lengths[1]; length++) {
@@ -442,7 +500,10 @@
         if (name === 'F1' || name === 'B1') {
           if (dgEnd(primer, 5, false) > st.dg_end5_max) continue;
         } else if (dg3 > st.dg_end_max) continue;
-        var pen = Math.abs(t - tmOpt) * 1.0 + Math.abs(gc - 50.0) * 0.05;
+        var pen = bandPen(t, bTm[0] + verschuif, bTm[1] + verschuif,
+                          bTm[2] + verschuif, bTm[3] + verschuif, st.w_tm);
+        pen += bandOf(bLen, length, st.w_len);
+        pen += bandOf(st.band_gc, gc, st.w_gc);
         var sc = maxSelfComplement(primer, 5);
         if (sc) pen += (sc - 4) * 0.8;
         out.push(mkOligo(name, start, start + length, strand, primer,
@@ -539,7 +600,6 @@
     var f3Best = outerLookup(f3ByEnd, seq.length, st.gap_f3_f2, true);
 
     var dLo = st.f2_to_f1[0], dHi = st.f2_to_f1[1];
-    var loopMin = st.loop_room_target;
     var out = new Map();
     f1ByEnd.forEach(function (f1List, e1) {
       for (var s2 = e1 - dHi; s2 <= e1 - dLo; s2++) {
@@ -554,7 +614,9 @@
             if (f2.end > f1.start) continue;
             var loopRoom = f1.start - f2.end;
             var pen = f1.penalty + f2.penalty + f3.penalty
-                      + Math.max(0, loopMin - loopRoom) * 1.00;
+                      + bandOf(st.band_loop_room, loopRoom, st.w_loop_room)
+                      + bandOf(st.band_f2f1_f, f1.start - f2.start, st.w_f2f1)
+                      + bandOf(st.band_gap_f, f2.start - f3.end, st.w_gap);
             if (!out.has(s2)) out.set(s2, []);
             out.get(s2).push({ outer: f3, mid: f2, inner: f1,
                                penalty: rnd(pen, 3) });
@@ -583,7 +645,6 @@
     var b3Best = outerLookup(b3ByStart, seq.length, st.gap_f3_f2, false);
 
     var dLo = st.f2_to_f1[0], dHi = st.f2_to_f1[1];
-    var loopMin = st.loop_room_target;
     var out = new Map();
     b1ByStart.forEach(function (b1List, s1) {
       for (var e2 = s1 + dLo; e2 <= s1 + dHi; e2++) {
@@ -598,7 +659,9 @@
             if (b2.start < b1.end) continue;
             var loopRoom = b2.start - b1.end;
             var pen = b1.penalty + b2.penalty + b3.penalty
-                      + Math.max(0, loopMin - loopRoom) * 1.00;
+                      + bandOf(st.band_loop_room, loopRoom, st.w_loop_room)
+                      + bandOf(st.band_f2f1_b, b2.end - b1.end, st.w_f2f1)
+                      + bandOf(st.band_gap_b, b3.start - b2.end, st.w_gap);
             if (!out.has(e2)) out.set(e2, []);
             out.get(e2).push({ outer: b3, mid: b2, inner: b1,
                                penalty: rnd(pen, 3) });
@@ -701,7 +764,12 @@
                               st, loopCache);
             var lb = bestLoop(seq, b.inner.end, b.mid.start, 'LB', '+',
                               st, loopCache);
-            var pen = f.penalty + b.penalty;
+            var pen = f.penalty + b.penalty
+                      + bandOf(st.band_amplicon, b.mid.end - f.mid.start,
+                               st.w_amplicon)
+                      + bandOf(st.band_f3b3, b.outer.end - f.outer.start,
+                               st.w_f3b3)
+                      + bandOf(st.band_core, coreLen, st.w_core);
             var nLoops = (lf !== null ? 1 : 0) + (lb !== null ? 1 : 0);
             if (nLoops < st.want_loops) {
               pen += st.loop_penalty * (st.want_loops - nLoops);
@@ -1142,21 +1210,12 @@
       }
       return lampSt;
     }
-    // Het crRNA komt over de loop-primer heen, dus alleen het crRNA zelf
-    // hoeft te passen. De langste spacer is de maat: de ruimte moet het
-    // grootst mogelijke crRNA kunnen herbergen.
-    var room = crSt.pam.length + crSt.spacer_len[1] + 2;
-    lampSt = Object.assign({}, lampSt, {
-      loop_room_any: Math.max(lampSt.loop_room_any || 0, room)
-    });
-    // De F2-F1c afstand omvat beide primers plus die loop-ruimte; reken met
-    // de langste primers, anders valt elke realistische set buiten het venster.
-    var dNeed = lampSt.len_f2[1] + room + lampSt.len_f1[1];
-    if (lampSt.f2_to_f1[1] < dNeed) {
-      lampSt = Object.assign({}, lampSt, {
-        f2_to_f1: [lampSt.f2_to_f1[0], dNeed]
-      });
-    }
+    /* Loop-plaatsing: hier wordt het LAMP-ontwerp niet aangepast. Een
+     * eerdere versie eiste dat een van beide lussen minstens PAM+spacer groot
+     * was (loop_room_any). Gemeten over 1500 kandidaten leverde die eis 76%
+     * en 88% sets met een crRNA-plek op, tegen 73% en 83% zonder - drie tot
+     * vijf procentpunt, en daarvoor week het ontwerp af van standaard LAMP.
+     * Dat is de ruil niet waard. */
     return lampSt;
   }
 
@@ -1230,10 +1289,12 @@
     if (s.lf) buis.LF = s.lf.seq;
     if (s.lb) buis.LB = s.lb.seq;
     var namen = Object.keys(buis);
-    var ergste3p = 0, paar3p = '';
+    var ergste3p = 0, paar3p = '', last = 0, nParen = 0;
     for (var i = 0; i < namen.length; i++) {
       for (var j = i; j < namen.length; j++) {
         var p3 = dimerDg(buis[namen[i]], buis[namen[j]])[1];
+        nParen++;
+        if (p3 <= -5.0) last += p3;
         if (p3 < ergste3p) { ergste3p = p3; paar3p = namen[i] + '+' + namen[j]; }
       }
     }
@@ -1244,85 +1305,78 @@
     }
     return {
       dimer_dg: rnd(ergste3p, 2), dimer_paar: paar3p,
+      /* De ergste dimeer alleen zegt weinig: gepubliceerde sets zitten daar
+       * mediaan al op -7,5. Wat een set echt onderscheidt is hoeveel paren er
+       * samen aan trekken, dus ook de last per paar. */
+      dimer_last: nParen ? rnd(last / nParen, 2) : 0.0,
+      dimer_paren: nParen,
       hairpin_dg: rnd(ergsteHp, 2), hairpin_oligo: hpNaam,
       dimer_waarschuwing: ergste3p < st.dimer_warn_dg,
       hairpin_waarschuwing: ergsteHp < st.hairpin_warn_dg
     };
   }
 
+  /* Straf voor dimeren en haarspelden, op de geijkte banden. Dit is een
+   * onderdeel van de LAMP-score, geen aparte stap achteraf: een set waarvan
+   * de oligo's aan elkaar plakken is een slechtere LAMP-set, ook als de Tm's
+   * en de afstanden kloppen. */
+  function duplexPenalty(d, st) {
+    return bandOf(st.band_dimer, d.dimer_dg, st.w_dimer)
+         + bandOf(st.band_dimer_load, d.dimer_last, st.w_dimer_load)
+         + bandOf(st.band_hairpin, d.hairpin_dg, st.w_hairpin);
+  }
+
+  /* Eerst de beste LAMP-sets, daarna pas het crRNA.
+   *
+   * De volgorde is bewust: de LAMP-reactie moet werken, en een crRNA-plek is
+   * een voorwaarde om een set te mogen tonen - geen reden om een mindere set
+   * hoger te zetten. Het crRNA filtert dus wel, maar rangschikt niet. Dat was
+   * eerder andersom, met gevolgen die je op het target niet zag: de
+   * crRNA-bonus bewoog ongeveer 5,5 punt terwijl de hele spreiding in
+   * LAMP-kwaliteit over alle kandidaten 0,97 punt was. */
   function runOnce(seq, lampSt, crSt, top, requireCrrna, placement) {
     lampSt = constrain(lampSt, crSt, placement);
     var allowCore = placement === 'core';
     var allowLoops = placement !== 'core';
 
+    // --- 1. LAMP ------------------------------------------------------
     var sets = design(seq, lampSt);
-    var scored = [];
+    var gehaald = Math.max(1, crSt.min_sites || 1);
+    if (!sets.length) return { sets: [], gehaald: gehaald };
+
+    // --- 2. crRNA-plekken opzoeken en daarop filteren -----------------
     for (var i = 0; i < sets.length; i++) {
       var s = sets[i];
-      var sites = annotateForLampSet(seq, s, crSt, allowLoops, allowCore);
-      s.crispr = sites;
-      s.crispr_best = sites.length ? sites[0] : null;
-      if (requireCrrna && !sites.length) continue;
-      var pen = s.penalty;
-      /* Korter amplificeert sneller, dus binnen het toegestane venster krijgt
-       * een kleiner F2-B2 de voorkeur. Dit is wat het vrijgeven van de
-       * core-eis daadwerkelijk oplevert: ruimte om korter te worden. */
-      pen += (s.b2.end - s.f2.start - lampSt.amplicon[0]) * 0.01;
-      /* De core telt hierboven al mee als deel van het amplicon. Daarbovenop
-       * straffen we pas boven de gepubliceerde bovengrens van 32 nt: binnen
-       * dat bereik is geen core-lengte aantoonbaar beter dan een andere, en
-       * door daar niet te sturen blijft de crRNA-keuze intact. Ligt de
-       * kleinst mogelijke core al boven die grens, dan wint de vloer. */
-      var coreVloer = placement === 'core' ? effectiveCoreMin(crSt) : 0;
-      var coreDrempel = Math.max(coreVloer, lampSt.core_soft_max || 0);
-      pen += Math.max(0, (s.core[1] - s.core[0]) - coreDrempel) *
-             (lampSt.core_penalty || 0);
-      if (sites.length) {
-        pen -= sites[0].score * 0.35;
-        // meer bruikbare plekken is een robuuster ontwerp
-        pen -= Math.min(sites.length, 5) * 0.15;
-      } else {
-        pen += 10.0;
-      }
-      scored.push([rnd(pen, 3), s]);
+      s.crispr = annotateForLampSet(seq, s, crSt, allowLoops, allowCore);
+      s.crispr_best = s.crispr.length ? s.crispr[0] : null;
     }
-
-    /* Pas nu de eis op het aantal crRNA-plekken, en zak terug naar het
-     * hoogste aantal dat ergens haalbaar is. Na het scoren, niet ervoor: zo
-     * hoeft de hele zoektocht niet opnieuw als het gevraagde aantal niet
-     * haalbaar blijkt. */
-    var gehaald = Math.max(1, crSt.min_sites || 1);
-    if (requireCrrna && scored.length) {
+    var bruikbaar = sets;
+    if (requireCrrna) {
       var beschikbaar = 0;
-      for (var m = 0; m < scored.length; m++) {
-        if (scored[m][1].crispr.length > beschikbaar)
-          beschikbaar = scored[m][1].crispr.length;
+      for (var m = 0; m < sets.length; m++) {
+        if (sets[m].crispr.length > beschikbaar) beschikbaar = sets[m].crispr.length;
       }
-      gehaald = Math.min(gehaald, beschikbaar);
-      scored = scored.filter(function (x) {
-        return x[1].crispr.length >= gehaald;
+      gehaald = Math.max(1, Math.min(gehaald, beschikbaar));
+      bruikbaar = sets.filter(function (x) {
+        return x.crispr.length >= gehaald;
       });
     }
+    if (!bruikbaar.length) return { sets: [], gehaald: gehaald };
 
-    scored.sort(function (a, b) { return a[0] - b[0]; });
-    var ranked = [];
-    for (var k = 0; k < scored.length; k++) {
-      scored[k][1].penalty = scored[k][0];
-      ranked.push(scored[k][1]);
-    }
-    // Eerst uitdunnen op plek, zodat elke getoonde set een eigen keuze is.
-    var kandidaten = diversify(ranked, top * 3, lampSt.min_separation);
-
-    // Dimeren zijn te duur om over duizenden sets te rekenen, dus pas hier.
-    for (var q = 0; q < kandidaten.length; q++) {
-      var kset = kandidaten[q];
+    // --- 3. De LAMP-score afmaken over de kop van de lijst ------------
+    // Dimeren en haarspelden horen bij de LAMP-kwaliteit, maar kosten ~5 ms
+    // per set, dus ze gaan alleen over de beste duplex_pool kandidaten.
+    var pool = bruikbaar.slice(0, lampSt.duplex_pool);
+    for (var q = 0; q < pool.length; q++) {
+      var kset = pool[q];
       kset.duplex = checkDuplexes(kset, lampSt);
-      var straf = Math.max(0, -kset.duplex.dimer_dg + lampSt.dimer_penalty_from) * 0.25
-                + Math.max(0, -kset.duplex.hairpin_dg + lampSt.hairpin_penalty_from) * 0.25;
-      kset.penalty = rnd(kset.penalty + straf, 3);
+      kset.penalty = rnd(kset.penalty + duplexPenalty(kset.duplex, lampSt), 3);
     }
-    kandidaten.sort(function (a, b) { return a.penalty - b.penalty; });
-    return { sets: kandidaten.slice(0, top), gehaald: gehaald };
+    pool.sort(function (a, b) { return a.penalty - b.penalty; });
+
+    // --- 4. Uitdunnen op plek, zodat elke getoonde set een eigen keuze is
+    return { sets: diversify(pool, top, lampSt.min_separation).slice(0, top),
+             gehaald: gehaald };
   }
 
   // ======================================================================
@@ -1380,6 +1434,7 @@
     windowsForTemp: windowsForTemp, effectiveWindows: effectiveWindows,
     saltShift: saltShift, PLACEMENTS: PLACEMENTS,
     dimerDg: dimerDg, hairpinDg: hairpinDg, checkDuplexes: checkDuplexes,
+    duplexPenalty: duplexPenalty, bandPen: bandPen,
     constrain: constrain,
     candidates: candidates, design: design, setOligos: setOligos,
     findSites: findSites, annotateForLampSet: annotateForLampSet,
