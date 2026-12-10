@@ -181,6 +181,38 @@ over **F3/B3 tegenover FIP/BIP**: F3 mag pas verdringen als FIP al geprimed
 heeft. Dat wordt geregeld door de concentratie (0,2 tegen 1,6 µM, een factor 8)
 en ondersteund door die lagere Tm — zie hieronder.
 
+### Elke primer op zijn eigen concentratie
+
+Dit was de grootste fout in de hele Tm-behandeling, en hij zat er vanaf het
+begin in: elke primer werd op 250 nM gerekend. In de reactie zitten ze er niet
+in gelijke hoeveelheden in. De standaard van NEB en Eiken is **8 : 2 : 1** —
+FIP/BIP 1,6 µM, LF/LB 0,4 µM, F3/B3 0,2 µM — omdat ze verschillend werk doen:
+FIP/BIP drijven elke ronde, loop-primers versnellen, F3/B3 verdringen alleen
+bij de start.
+
+Die factor 8 verschuift de Tm met enkele graden, en niet voor iedereen even
+veel. Over de 41 gepubliceerde sets, mediaan:
+
+| rol | conc. | Tm op 250 nM | Tm op werkconc. | verschil |
+|---|---|---|---|---|
+| F3/B3 | 0,2 µM | 55,1 | 54,8 | −0,3 |
+| F2/B2 | 1,6 µM | 54,9 | **57,6** | **+2,7** |
+| LF/LB | 0,4 µM | 57,6 | 58,3 | +0,7 |
+| F1c/B1c | 1,6 µM | 58,6 | **61,1** | **+2,5** |
+
+En dus de ladder zelf:
+
+| | inner − mid | **inner − outer** | loop − mid |
+|---|---|---|---|
+| op 250 nM voor iedereen | +3,7 | **+3,5** | +2,7 |
+| op de werkconcentraties | +3,5 | **+6,3** | +0,7 |
+
+Op een gemeenschappelijke concentratie rekenen maakte de afstand tussen F3/B3
+en FIP/BIP dus bijna **3 °C vlakker dan hij is**. Alle vensters en banden zijn
+nu op de werkconcentratie per rol geijkt, en elke Tm die de tool toont is de
+Tm in de buis. `CONC_FACTOR` in `design.py` legt de verhouding vast; het veld
+*Basisconcentratie* in de webversie schaalt alle vier tegelijk.
+
 ### De ladder zit in de score, niet alleen in de vensters
 
 Dit was een echt gat. De Tm-banden zijn **absoluut** — inner 57,0–61,1,
@@ -201,6 +233,29 @@ Daarom staat de **sprong zelf** nu in de score, geijkt zoals al het andere:
 De band loopt van p25 tot **open**: kleiner wordt gestraft, groter niet. Een
 grotere sprong is niet aantoonbaar slechter, en hoe hoog F1c mag worden
 begrenst `band_tm_inner` al.
+
+Hetzelfde geldt voor de andere sporten van de ladder. De drie relaties met een
+duidelijk patroon staan nu in de score:
+
+| | p25 | hoe vaak > 0 |
+|---|---|---|
+| Tm(F1c) − Tm(F3) | **+6,2** | **41/41** |
+| Tm(B1c) − Tm(B3) | **+5,8** | **40/41** |
+| Tm(F1c) − Tm(F2) | +1,8 | 38/41 |
+| Tm(B1c) − Tm(B2) | +1,8 | 40/41 |
+| Tm(LF/LB) t.o.v. F2/B2 | −1,8 / −0,6 | — |
+
+Inner boven outer is de sterkste relatie in de hele dataset: **41 van de 41**
+sets doen dat. De absolute vensters dwingen het niet af, want die overlappen.
+
+Dat is ook de architectuur: de **absolute** vensters blijven ruim, want de
+gepubliceerde bereiken overlappen echt (mid loopt tot 64,9 en inner begint bij
+56,7). De **relatieve** termen doen het werk. Vensters versmallen zou
+gepubliceerde sets afkeuren; de ladder afdwingen doet dat niet.
+
+**En de loop-primers tellen nu mee.** Hun Tm, lengte en GC deden dat niet —
+alleen of ze er waren. Daardoor kostte een LB van 53,7 °C onder een B2 van
+55,3 niets, terwijl maar 7 % van de gepubliceerde sets dat doet.
 
 Wat dat doet met de uitkomst, op twee targets:
 

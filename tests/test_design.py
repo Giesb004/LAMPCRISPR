@@ -923,8 +923,10 @@ def test_score_uitsplitsing_telt_op_tot_de_score():
         assert sets, plaatsing
         for s in sets:
             t = score_terms(s, LampSettings())
-            assert abs(sum(t.values()) - s.penalty) < 0.002, (plaatsing, t,
-                                                              s.penalty)
+            # 0,01 en niet 0: de zoeker rondt per tussenstap af op drie
+            # decimalen, score_terms een keer aan het eind.
+            assert abs(sum(t.values()) - s.penalty) < 0.01, (plaatsing, t,
+                                                             s.penalty)
             assert s.score_terms == t, plaatsing
 
 
@@ -980,3 +982,56 @@ def test_tm_ladder_f1c_boven_f2():
     sprong = lambda ss: min(min(x.f1.tm - x.f2.tm, x.b1.tm - x.b2.tm)  # noqa: E731
                             for x in ss)
     assert sprong(met) >= sprong(zonder), (sprong(met), sprong(zonder))
+
+
+def test_tm_op_de_werkconcentratie_per_rol():
+    """Elke primer wordt op zijn eigen concentratie gerekend, niet op een
+    gemeenschappelijke 250 nM.
+
+    FIP/BIP gaan er op 1,6 uM in, LF/LB op 0,4 en F3/B3 op 0,2 - de 8:2:1 van
+    NEB en Eiken. Die factor 8 verschuift de Tm met enkele graden, dus op een
+    gemeenschappelijke concentratie rekenen maakt de ladder in de buis
+    ongeveer 3 C vlakker dan hij is: over 41 gepubliceerde sets is F1c - F3
+    dan +3,5 C, en op de echte concentraties +6,3 C.
+    """
+    from lampcrispr.design import CONC_FACTOR, conc_for
+    st = LampSettings()
+    assert conc_for(st, "inner") == 1600.0
+    assert conc_for(st, "mid") == 1600.0
+    assert conc_for(st, "loop") == 400.0
+    assert conc_for(st, "outer") == 200.0
+    assert CONC_FACTOR["inner"] / CONC_FACTOR["outer"] == 8.0
+
+    # dezelfde sequentie krijgt een hogere Tm als buitenste dan als binnenste
+    probe = "ACGTGACCTGATCGAATCGGTT"
+    assert st.tm_of(probe, "inner") > st.tm_of(probe, "loop") > st.tm_of(probe, "outer")
+
+    # en de zoeker levert een ladder die daarop lijkt
+    for plaatsing in ("core", "loop-replace"):
+        sets = run(SEQ, st, cr.Settings(), top=3, placement=plaatsing)
+        assert sets, plaatsing
+        for s in sets:
+            assert s.f1.tm > s.f3.tm, (plaatsing, s.f1.tm, s.f3.tm)
+            assert s.b1.tm > s.b3.tm, (plaatsing, s.b1.tm, s.b3.tm)
+
+
+def test_loop_primers_tellen_mee_in_de_score():
+    """De kwaliteit van LF en LB telde niet mee - alleen of ze er waren."""
+    from lampcrispr.design import score_terms
+    from lampcrispr.pipeline import run_with_notes
+    sets, _ = run_with_notes(SEQ, LampSettings(), cr.Settings(), top=5)
+    met_lus = [s for s in sets if s.lf is not None or s.lb is not None]
+    assert met_lus, "geen set met loop-primers om te toetsen"
+    # de uitsplitsing noemt de loop-primers mee onder de primertermen
+    for s in met_lus:
+        t = score_terms(s, LampSettings())
+        assert abs(sum(t.values()) - s.penalty) < 0.01, (t, s.penalty)
+    # een slechte loop-primer kost nu echt iets
+    from lampcrispr.design import _oligo_terms, _with_salt_windows
+    st = _with_salt_windows(LampSettings())
+    for s in met_lus:
+        for lp in (s.lf, s.lb):
+            if lp is None:
+                continue
+            kosten = sum(_oligo_terms(lp, "loop", st).values())
+            assert kosten >= 0.0

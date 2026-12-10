@@ -290,8 +290,8 @@
       /* Geijkt op 41 gepubliceerde LAMP-sets bij exact deze condities
        * (50 mM Na+, geen Mg2+, 250 nM oligo). Andere condities vragen andere
        * vensters: met 8 mM Mg2+ stijgt elke Tm ongeveer 10 graden. */
-      tm_outer: [50.0, 60.0], tm_mid: [50.0, 60.0], tm_inner: [54.0, 64.0],
-      tm_loop: [53.0, 62.0], tm_loop_relaxed: [47.0, 67.0],
+      tm_outer: [50.0, 60.0], tm_mid: [52.0, 64.0], tm_inner: [56.0, 67.0],
+      tm_loop: [54.0, 63.0], tm_loop_relaxed: [48.0, 68.0],
       /* De strafterm trekt naar het midden van het venster. Zakt bij een
        * lagere reactietemperatuur alleen de ondergrens, dan verschuift dat
        * midden en zou de zoeker alsnog de zwakste primers voortrekken. Deze
@@ -330,10 +330,10 @@
       /* Geijkte banden: [vrijLo, vrijHi, randLo, randHi], zie bandPen.
        * Uitgerekend door validation/calibrate.py over 41 gepubliceerde sets;
        * die meldt het zodra deze waarden ervan afwijken. */
-      band_tm_outer: [52.7, 56.7, 51.6, 57.6],
-      band_tm_mid: [53.2, 57.3, 51.5, 59.9],
-      band_tm_inner: [57.0, 61.1, 55.8, 62.3],
-      band_tm_loop: [56.3, 59.1, 54.5, 60.2],
+      band_tm_outer: [52.4, 56.4, 51.3, 57.3],
+      band_tm_mid: [55.6, 60.0, 53.8, 62.3],
+      band_tm_inner: [59.3, 63.7, 58.0, 64.8],
+      band_tm_loop: [56.9, 59.7, 55.2, 60.8],
       w_tm: 0.5,
       band_len_outer: [18.0, 20.0, 17.0, 23.0],
       band_len_mid: [19.0, 21.0, 17.1, 24.0],
@@ -347,8 +347,18 @@
        * F2 en B1c 4,4 C boven B2, en maar 7% resp. 2% zit op nul of lager.
        * De F1c:F1-duplex is de steel van de dumbbell en moet bij 65 C dicht
        * blijven; F2 is alleen een gewone primer. Omhoog geen grens. */
-      band_tm_gap_f: [2.5, 99.0, -0.5, 99.0],
-      band_tm_gap_b: [2.2, 99.0, 0.2, 99.0],
+      band_tm_gap_f: [1.8, 99.0, -0.5, 99.0],
+      band_tm_gap_b: [1.8, 99.0, 0.3, 99.0],
+      /* F1c/B1c boven F3/B3 is de sterkste relatie in de dataset: over 41
+       * sets ligt F3 nooit boven F1c en B3 vrijwel nooit boven B1c. De
+       * absolute vensters overlappen, dus ze dwingen dit niet af. */
+      band_tm_gap_of: [6.2, 99.0, 3.4, 99.0],
+      band_tm_gap_ob: [5.8, 99.0, 4.2, 99.0],
+      /* LF/LB ten opzichte van hun middelste primer. Op werkconcentratie
+       * liggen ze er iets onder, want LF/LB zitten op 0,4 uM en F2/B2 op
+       * 1,6 uM. Naar boven geen grens. */
+      band_tm_gap_lf: [-1.8, 99.0, -4.7, 99.0],
+      band_tm_gap_lb: [-0.6, 99.0, -3.6, 99.0],
       w_tm_gap: 0.5,
       band_gc: [42.1, 57.1, 33.3, 64.7], w_gc: 0.25,
       /* F2->F1c op de literatuurmaat: 5'-eind F2 tot 5'-eind van de
@@ -460,6 +470,19 @@
    * hetzelfde tempo door. De vrije band is p25-p75 van 41 gepubliceerde sets,
    * de rand p5-p95 (validation/calibrate.py). Zo stuurt de score op een
    * gebied in plaats van op een punt. */
+  /* Primers zitten er niet in gelijke hoeveelheden in. De standaard van NEB
+   * en Eiken is 8 : 2 : 1 - FIP/BIP 1,6 uM, LF/LB 0,4 uM, F3/B3 0,2 uM -
+   * omdat ze verschillend werk doen. Die factor 8 verschuift de Tm: op een
+   * gemeenschappelijke 250 nM rekenen maakt de ladder in de buis ongeveer 3 C
+   * vlakker dan hij is (F1c - F3 wordt dan +3,5 in plaats van +6,3 C over 41
+   * gepubliceerde sets). Vensters en banden zijn geijkt op de werkconcentratie
+   * per rol. */
+  var CONC_FACTOR = { outer: 0.8, mid: 6.4, inner: 6.4, loop: 1.6 };
+  function concFor(st, rol) { return st.dnac_nM * CONC_FACTOR[rol]; }
+  function tmOfRole(st, seq, rol) {
+    return tm(seq, concFor(st, rol), st.na_mM, st.mg_mM, st.dntp_mM);
+  }
+
   function bandPen(v, vrijLo, vrijHi, randLo, randHi, gewicht) {
     if (gewicht === undefined) gewicht = 1.0;
     if (vrijLo <= v && v <= vrijHi) return 0.0;
@@ -480,8 +503,8 @@
   /* De Tm-vensters zoals ze in de instellingen staan, dus voor zout- of
    * temperatuurcorrectie. Verschilt het meegegeven venster hiervan, dan is
    * dat een verschuiving en schuift de geijkte band evenveel mee. */
-  var IJK_VENSTER = { outer: [50.0, 60.0], mid: [50.0, 60.0],
-                      inner: [54.0, 64.0], loop: [53.0, 62.0] };
+  var IJK_VENSTER = { outer: [50.0, 60.0], mid: [52.0, 64.0],
+                      inner: [56.0, 67.0], loop: [54.0, 63.0] };
 
   function candidates(seq, name, strand, lengths, tmWindow, st, lo, hi) {
     lo = lo === undefined ? 0 : lo;
@@ -503,7 +526,7 @@
         var gc = gcPercent(primer);
         if (!(gcLo <= gc && gc <= gcHi)) continue;
         if (maxHomopolymer(primer) > st.max_homopolymer) continue;
-        var t = tmOf(st, primer);
+        var t = tmOfRole(st, primer, rol);
         if (!(tmLo <= t && t <= tmHi)) continue;
         var dg3 = dgEnd(primer, 5, true);
         /* De 3'-eis geldt alleen waar het 3'-eind ook echt verlengd wordt:
@@ -639,7 +662,8 @@
             var pen = f1.penalty + f2.penalty + f3.penalty
                       + bandOf(st.band_loop_room, loopRoom, st.w_loop_room)
                       + bandOf(st.band_f2f1_f, f1.start - f2.start, st.w_f2f1)
-                      + bandOf(st.band_tm_gap_f, f1.tm - f2.tm, st.w_tm_gap);
+                      + bandOf(st.band_tm_gap_f, f1.tm - f2.tm, st.w_tm_gap)
+                      + bandOf(st.band_tm_gap_of, f1.tm - f3.tm, st.w_tm_gap);
             // het gat F3->F2 zit al in f3.penalty, zie outerLookup
             if (!out.has(s2)) out.set(s2, []);
             out.get(s2).push({ outer: f3, mid: f2, inner: f1,
@@ -686,7 +710,8 @@
             var pen = b1.penalty + b2.penalty + b3.penalty
                       + bandOf(st.band_loop_room, loopRoom, st.w_loop_room)
                       + bandOf(st.band_f2f1_b, b2.end - b1.end, st.w_f2f1)
-                      + bandOf(st.band_tm_gap_b, b1.tm - b2.tm, st.w_tm_gap);
+                      + bandOf(st.band_tm_gap_b, b1.tm - b2.tm, st.w_tm_gap)
+                      + bandOf(st.band_tm_gap_ob, b1.tm - b3.tm, st.w_tm_gap);
             // het gat B2->B3 zit al in b3.penalty, zie outerLookup
             if (!out.has(e2)) out.set(e2, []);
             out.get(e2).push({ outer: b3, mid: b2, inner: b1,
@@ -790,7 +815,19 @@
                               st, loopCache);
             var lb = bestLoop(seq, b.inner.end, b.mid.start, 'LB', '+',
                               st, loopCache);
-            var pen = f.penalty + b.penalty
+            /* De loop-primers tellen mee met hun eigen kwaliteit en met hun
+             * plek in de ladder. Dat ontbrak: een LB onder zijn B2 kostte
+             * niets, terwijl maar 7% van de gepubliceerde sets dat doet. */
+            var lusPen = 0;
+            if (lf) {
+              lusPen += lf.penalty
+                + bandOf(st.band_tm_gap_lf, lf.tm - f.mid.tm, st.w_tm_gap);
+            }
+            if (lb) {
+              lusPen += lb.penalty
+                + bandOf(st.band_tm_gap_lb, lb.tm - b.mid.tm, st.w_tm_gap);
+            }
+            var pen = f.penalty + b.penalty + lusPen
                       + bandOf(st.band_amplicon, b.mid.end - f.mid.start,
                                st.w_amplicon)
                       + bandOf(st.band_f3b3, b.outer.end - f.outer.start,
@@ -838,7 +875,10 @@
                       inner: 'tm_inner', loop: 'tm_loop' };
 
   function oligoTerms(o, rol, st) {
-    var venster = st[VENSTER_VAN[rol]];
+    /* Een loop-primer uit het noodvenster is met dat ruimere venster
+     * gescoord, dus dan is dat ook de maatstaf voor de verschuiving. */
+    var venster = (rol === 'loop' && o.relaxed)
+      ? st.tm_loop_relaxed : st[VENSTER_VAN[rol]];
     var midIjk = (IJK_VENSTER[rol][0] + IJK_VENSTER[rol][1]) / 2;
     var verschuif = (venster[0] + venster[1]) / 2 + (st.tm_opt_shift || 0) - midIjk;
     var b = st['band_tm_' + rol];
@@ -866,16 +906,23 @@
     }
     var paren = [[s.f3, 'outer'], [s.b3, 'outer'], [s.f2, 'mid'],
                  [s.b2, 'mid'], [s.f1, 'inner'], [s.b1, 'inner']];
+    if (s.lf) paren.push([s.lf, 'loop']);
+    if (s.lb) paren.push([s.lb, 'loop']);
     paren.forEach(function (pr) {
       var t = oligoTerms(pr[0], pr[1], st);
       Object.keys(t).forEach(function (k) { tel(k + ' van de primers', t[k]); });
+      if (pr[0].relaxed) tel('loop-primer uit het noodvenster', 1.0);
     });
     tel('gat F3->F2 en B2->B3',
         bandOf(st.band_gap_f, s.f2.start - s.f3.end, st.w_gap)
         + bandOf(st.band_gap_b, s.b3.start - s.b2.end, st.w_gap));
-    tel('Tm-sprong naar F1c/B1c',
+    tel('Tm-ladder binnen de set',
         bandOf(st.band_tm_gap_f, s.f1.tm - s.f2.tm, st.w_tm_gap)
-        + bandOf(st.band_tm_gap_b, s.b1.tm - s.b2.tm, st.w_tm_gap));
+        + bandOf(st.band_tm_gap_b, s.b1.tm - s.b2.tm, st.w_tm_gap)
+        + bandOf(st.band_tm_gap_of, s.f1.tm - s.f3.tm, st.w_tm_gap)
+        + bandOf(st.band_tm_gap_ob, s.b1.tm - s.b3.tm, st.w_tm_gap)
+        + (s.lf ? bandOf(st.band_tm_gap_lf, s.lf.tm - s.f2.tm, st.w_tm_gap) : 0)
+        + (s.lb ? bandOf(st.band_tm_gap_lb, s.lb.tm - s.b2.tm, st.w_tm_gap) : 0));
     tel('F2->F1c afstand',
         bandOf(st.band_f2f1_f, s.f1.start - s.f2.start, st.w_f2f1)
         + bandOf(st.band_f2f1_b, s.b2.end - s.b1.end, st.w_f2f1));

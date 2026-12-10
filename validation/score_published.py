@@ -49,7 +49,7 @@ def score(p: dict, st: Settings) -> tuple[float, dict] | None:
         if not s:
             continue
         rol = ROL_VAN[veld]
-        t = tm(s, st.dnac_nM, st.na_mM, st.mg_mM, st.dntp_mM)
+        t = st.tm_of(s, rol)
         term["Tm"] = term.get("Tm", 0.0) + band_pen(
             t, *getattr(st, "band_tm_" + rol), st.w_tm)
         term["lengte"] = term.get("lengte", 0.0) + band_pen(
@@ -58,12 +58,27 @@ def score(p: dict, st: Settings) -> tuple[float, dict] | None:
             gc_percent(s), *st.band_gc, st.w_gc)
 
     if all(o.get(k) for k in ("F1c", "F2", "B1c", "B2")):
-        def _t(x):
-            return tm(x, st.dnac_nM, st.na_mM, st.mg_mM, st.dntp_mM)
-        term["Tm-sprong"] = (
-            band_pen(_t(o["F1c"]) - _t(o["F2"]), *st.band_tm_gap_f, st.w_tm_gap)
-            + band_pen(_t(o["B1c"]) - _t(o["B2"]), *st.band_tm_gap_b,
+        # elke primer op zijn eigen werkconcentratie
+        ti = lambda x: st.tm_of(x, "inner")    # noqa: E731
+        tm_ = lambda x: st.tm_of(x, "mid")     # noqa: E731
+        to = lambda x: st.tm_of(x, "outer")    # noqa: E731
+        tl = lambda x: st.tm_of(x, "loop")     # noqa: E731
+        term["Tm-ladder"] = (
+            band_pen(ti(o["F1c"]) - tm_(o["F2"]), *st.band_tm_gap_f, st.w_tm_gap)
+            + band_pen(ti(o["B1c"]) - tm_(o["B2"]), *st.band_tm_gap_b,
                        st.w_tm_gap))
+        if o.get("F3") and o.get("B3"):
+            term["Tm-ladder"] += (
+                band_pen(ti(o["F1c"]) - to(o["F3"]), *st.band_tm_gap_of,
+                         st.w_tm_gap)
+                + band_pen(ti(o["B1c"]) - to(o["B3"]), *st.band_tm_gap_ob,
+                           st.w_tm_gap))
+        if o.get("LF"):
+            term["Tm-ladder"] += band_pen(tl(o["LF"]) - tm_(o["F2"]),
+                                          *st.band_tm_gap_lf, st.w_tm_gap)
+        if o.get("LB"):
+            term["Tm-ladder"] += band_pen(tl(o["LB"]) - tm_(o["B2"]),
+                                          *st.band_tm_gap_lb, st.w_tm_gap)
 
     term["F2-F1c"] = (band_pen(r["F1"][0] - r["F2"][0], *st.band_f2f1_f, st.w_f2f1)
                       + band_pen(r["B2"][1] - r["B1"][1], *st.band_f2f1_b, st.w_f2f1))

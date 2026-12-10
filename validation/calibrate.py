@@ -60,7 +60,7 @@ def verzamel(pad: str) -> dict[str, list[float]]:
             if naam not in ROL or not s:
                 continue
             r = ROL[naam]
-            voeg(f"tm_{r}", tm(s, st.dnac_nM, st.na_mM, st.mg_mM, st.dntp_mM))
+            voeg(f"tm_{r}", st.tm_of(s, r))
             voeg(f"len_{r}", len(s))
             voeg("gc", gc_percent(s))
             if naam in ("F1c", "B1c"):
@@ -74,10 +74,19 @@ def verzamel(pad: str) -> dict[str, list[float]]:
             # dezelfde set? De F1c:F1-steel van de dumbbell moet bij 65 C
             # dicht blijven; een absolute band zegt daar niets over, want
             # binnen de band is elke plek even goed.
-            def _t(x):
-                return tm(x, st.dnac_nM, st.na_mM, st.mg_mM, st.dntp_mM)
-            voeg("tm_gap_f", _t(o["F1c"]) - _t(o["F2"]))
-            voeg("tm_gap_b", _t(o["B1c"]) - _t(o["B2"]))
+            # elke primer op zijn eigen werkconcentratie, want juist dat
+            # verschil (factor 8 tussen FIP/BIP en F3/B3) maakt de ladder
+            voeg("tm_gap_f", st.tm_of(o["F1c"], "inner") - st.tm_of(o["F2"], "mid"))
+            voeg("tm_gap_b", st.tm_of(o["B1c"], "inner") - st.tm_of(o["B2"], "mid"))
+            if o.get("F3") and o.get("B3"):
+                # De sterkste relatie van allemaal: in 41 sets ligt F3 nooit
+                # boven F1c (0/41) en B3 vrijwel nooit boven B1c (1/41).
+                voeg("tm_gap_of", st.tm_of(o["F1c"], "inner") - st.tm_of(o["F3"], "outer"))
+                voeg("tm_gap_ob", st.tm_of(o["B1c"], "inner") - st.tm_of(o["B3"], "outer"))
+            if o.get("LF"):
+                voeg("tm_gap_lf", st.tm_of(o["LF"], "loop") - st.tm_of(o["F2"], "mid"))
+            if o.get("LB"):
+                voeg("tm_gap_lb", st.tm_of(o["LB"], "loop") - st.tm_of(o["B2"], "mid"))
 
         r = p.get("regios") or {}
         if {"F1", "F2", "F3", "B1", "B2", "B3"} <= set(r):
@@ -125,7 +134,12 @@ VANAF_NUL = [("band_core", "core")]
 # De Tm-sprong van mid naar inner heeft geen bovengrens: groter is niet
 # aantoonbaar slechter, en hoe hoog F1c mag worden begrenst band_tm_inner al.
 # De band loopt dus van p25 tot open, met de rand op p5.
-EENZIJDIG_OMHOOG = [("band_tm_gap_f", "tm_gap_f"), ("band_tm_gap_b", "tm_gap_b")]
+EENZIJDIG_OMHOOG = [("band_tm_gap_f", "tm_gap_f"),
+                    ("band_tm_gap_b", "tm_gap_b"),
+                    ("band_tm_gap_of", "tm_gap_of"),
+                    ("band_tm_gap_ob", "tm_gap_ob"),
+                    ("band_tm_gap_lf", "tm_gap_lf"),
+                    ("band_tm_gap_lb", "tm_gap_lb")]
 # Voor dimeren en haarspelden geldt: minder negatief is altijd goed, dus de
 # band loopt van de mediaan (p50) tot 0 en de rand ligt op p5.
 EENZIJDIG = [("band_dimer", "dimer"), ("band_dimer_load", "dimer_load"),

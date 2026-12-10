@@ -377,6 +377,23 @@ def band_pen(v: float, vrij_lo: float, vrij_hi: float,
 
 REF_OLIGO = "ACGTGACCTGATCGAATCGGTT"   # 22 nt, 50% GC
 
+# Primers in een LAMP-reactie zitten er niet in gelijke hoeveelheden in. De
+# standaardverhouding van NEB en Eiken is 8 : 2 : 1 - FIP/BIP 1,6 uM, LF/LB
+# 0,4 uM, F3/B3 0,2 uM - omdat ze verschillend werk doen: FIP/BIP drijven elke
+# ronde, loop-primers versnellen, en F3/B3 verdringen alleen bij de start.
+#
+# Die factor 8 verschuift de Tm. Op een gemeenschappelijke 250 nM rekenen, wat
+# hier eerder gebeurde, maakt de ladder in de buis ongeveer 3 C vlakker dan hij
+# is: over 41 gepubliceerde sets is F1c - F3 dan +3,5 C, en op de echte
+# concentraties +6,3 C. De vensters en banden hieronder zijn daarom geijkt op
+# de werkconcentratie per rol.
+CONC_FACTOR = {"outer": 0.8, "mid": 6.4, "inner": 6.4, "loop": 1.6}
+
+
+def conc_for(st: "LampSettings", rol: str) -> float:
+    """Werkconcentratie van een rol, als veelvoud van de basisconcentratie."""
+    return st.dnac_nM * CONC_FACTOR[rol]
+
 
 def windows_for_temp(st: "LampSettings", reaction_temp: float) -> dict:
     """Tm-vensters bij een andere reactietemperatuur dan 65 C.
@@ -456,11 +473,14 @@ class LampSettings:
     # Tm ongeveer 10 °C. De eerder gebruikte Primer Explorer-getallen
     # (58-63 / 63-67) horen bij een andere Tm-conventie en keurden vrijwel
     # elke gepubliceerde set af.
-    tm_outer: tuple[float, float] = (50.0, 60.0)   # F3, B3
-    tm_mid: tuple[float, float] = (50.0, 60.0)     # F2, B2
-    tm_inner: tuple[float, float] = (54.0, 64.0)   # F1c, B1c
-    tm_loop: tuple[float, float] = (53.0, 62.0)    # LF, LB (ideaal)
-    tm_loop_relaxed: tuple[float, float] = (47.0, 67.0)  # nood-venster
+    # Elk venster bij de werkconcentratie van die rol, zodat de getallen de Tm
+    # in de buis zijn. Gepubliceerde praktijk (p5-p95): outer 51,3-57,3,
+    # mid 53,8-62,3, loop 55,2-60,8, inner 58,0-64,8.
+    tm_outer: tuple[float, float] = (50.0, 60.0)   # F3, B3   bij 0,2 uM
+    tm_mid: tuple[float, float] = (52.0, 64.0)     # F2, B2   bij 1,6 uM
+    tm_inner: tuple[float, float] = (56.0, 67.0)   # F1c, B1c bij 1,6 uM
+    tm_loop: tuple[float, float] = (54.0, 63.0)    # LF, LB   bij 0,4 uM
+    tm_loop_relaxed: tuple[float, float] = (48.0, 68.0)  # nood-venster
     # De strafterm trekt naar het midden van het venster. Zakt bij een lagere
     # reactietemperatuur alleen de ondergrens (zie windows_for_temp), dan
     # verschuift dat midden en zou de zoeker alsnog de zwakste primers
@@ -538,10 +558,10 @@ class LampSettings:
     # Elk gewicht is zo gekozen dat een maat op de rand van de gepubliceerde
     # praktijk ongeveer een punt kost, zodat de score leest als "op hoeveel
     # criteria zit deze set aan de rand van wat mensen publiceren".
-    band_tm_outer: tuple = (52.7, 56.7, 51.6, 57.6)
-    band_tm_mid: tuple = (53.2, 57.3, 51.5, 59.9)
-    band_tm_inner: tuple = (57.0, 61.1, 55.8, 62.3)
-    band_tm_loop: tuple = (56.3, 59.1, 54.5, 60.2)
+    band_tm_outer: tuple = (52.4, 56.4, 51.3, 57.3)
+    band_tm_mid: tuple = (55.6, 60.0, 53.8, 62.3)
+    band_tm_inner: tuple = (59.3, 63.7, 58.0, 64.8)
+    band_tm_loop: tuple = (56.9, 59.7, 55.2, 60.8)
     w_tm: float = 0.5
     band_len_outer: tuple = (18.0, 20.0, 17.0, 23.0)
     band_len_mid: tuple = (19.0, 21.0, 17.1, 24.0)
@@ -557,8 +577,18 @@ class LampSettings:
     # dumbbell en moet bij 65 C dicht blijven, terwijl F2 alleen een gewone
     # primer is. Omhoog is er geen grens - groter is niet aantoonbaar
     # slechter, en hoe hoog F1c mag worden begrenst band_tm_inner al.
-    band_tm_gap_f: tuple = (2.5, 99.0, -0.5, 99.0)
-    band_tm_gap_b: tuple = (2.2, 99.0, 0.2, 99.0)
+    band_tm_gap_f: tuple = (1.8, 99.0, -0.5, 99.0)
+    band_tm_gap_b: tuple = (1.8, 99.0, 0.3, 99.0)
+    # F1c/B1c boven F3/B3 is de sterkste relatie in de hele dataset: over 41
+    # sets ligt F3 nooit boven F1c (0/41) en B3 vrijwel nooit boven B1c
+    # (1/41). De absolute vensters overlappen 6 C, dus ze dwingen dit niet af.
+    band_tm_gap_of: tuple = (6.2, 99.0, 3.4, 99.0)
+    band_tm_gap_ob: tuple = (5.8, 99.0, 4.2, 99.0)
+    # LF/LB horen boven hun middelste primer te liggen: 77% respectievelijk
+    # 93% van de gepubliceerde sets doet dat. Ten opzichte van F1c/B1c is er
+    # geen regel (33% ligt erboven), dus die kant blijft open.
+    band_tm_gap_lf: tuple = (-1.8, 99.0, -4.7, 99.0)
+    band_tm_gap_lb: tuple = (-0.6, 99.0, -3.6, 99.0)
     w_tm_gap: float = 0.5
     band_gc: tuple = (42.1, 57.1, 33.3, 64.7)
     w_gc: float = 0.25
@@ -594,8 +624,10 @@ class LampSettings:
     band_hairpin: tuple = (-5.2, 0.0, -7.8, 0.0)
     w_hairpin: float = 0.5
 
-    def tm_of(self, seq: str) -> float:
-        return tm(seq, self.dnac_nM, self.na_mM, self.mg_mM, self.dntp_mM)
+    def tm_of(self, seq: str, rol: str = "mid") -> float:
+        """Tm bij de werkconcentratie van die rol (zie CONC_FACTOR)."""
+        return tm(seq, conc_for(self, rol), self.na_mM, self.mg_mM,
+                  self.dntp_mM)
 
 
 # --------------------------------------------------------------------------
@@ -631,8 +663,8 @@ ROL_VAN = {"F3": "outer", "B3": "outer", "F2": "mid", "B2": "mid",
 # De Tm-vensters zoals ze in LampSettings staan, dus voor eventuele zout- of
 # temperatuurcorrectie. Verschilt het meegegeven venster hiervan, dan is dat
 # een verschuiving en schuift de geijkte band evenveel mee.
-_IJK_VENSTER = {"outer": (50.0, 60.0), "mid": (50.0, 60.0),
-                "inner": (54.0, 64.0), "loop": (53.0, 62.0)}
+_IJK_VENSTER = {"outer": (50.0, 60.0), "mid": (52.0, 64.0),
+                "inner": (56.0, 67.0), "loop": (54.0, 63.0)}
 
 
 def _candidates(seq: str, name: str, strand: str, lengths: tuple[int, int],
@@ -643,8 +675,8 @@ def _candidates(seq: str, name: str, strand: str, lengths: tuple[int, int],
     # De banden zijn gemeten bij de ijkcondities en bij 65 C. Schuift het
     # venster (ander zout, andere reactietemperatuur), dan schuift de band
     # evenveel mee; het midden van het ongeschoven venster is de maatstaf.
-    tm_mid_cal = (_IJK_VENSTER[ROL_VAN[name]][0]
-                  + _IJK_VENSTER[ROL_VAN[name]][1]) / 2
+    rol = ROL_VAN[name]
+    tm_mid_cal = (_IJK_VENSTER[rol][0] + _IJK_VENSTER[rol][1]) / 2
     gc_lo, gc_hi = st.gc
     out: list[Oligo] = []
     for length in range(lengths[0], lengths[1] + 1):
@@ -658,7 +690,7 @@ def _candidates(seq: str, name: str, strand: str, lengths: tuple[int, int],
                 continue
             if max_homopolymer(primer) > st.max_homopolymer:
                 continue
-            t = st.tm_of(primer)
+            t = st.tm_of(primer, rol)
             if not (tm_lo <= t <= tm_hi):
                 continue
             dg3 = dg_end(primer, 5, three_prime=True)
@@ -674,7 +706,6 @@ def _candidates(seq: str, name: str, strand: str, lengths: tuple[int, int],
                     continue
             elif dg3 > st.dg_end_max:
                 continue
-            rol = ROL_VAN[name]
             b_tm = getattr(st, "band_tm_" + rol)
             b_len = getattr(st, "band_len_" + rol)
             # Het optimum schuift mee met de reactietemperatuur (tm_opt_shift)
@@ -807,6 +838,8 @@ def _build_f_half(seq: str, st: LampSettings) -> dict[int, list[HalfSet]]:
                            + band_pen(f1.start - f2.start, *st.band_f2f1_f,
                                       st.w_f2f1)
                            + band_pen(f1.tm - f2.tm, *st.band_tm_gap_f,
+                                      st.w_tm_gap)
+                           + band_pen(f1.tm - f3.tm, *st.band_tm_gap_of,
                                       st.w_tm_gap))
                     # het gat F3->F2 zit al in f3.penalty, zie _outer_lookup
                     out.setdefault(s2, []).append(
@@ -850,6 +883,8 @@ def _build_b_half(seq: str, st: LampSettings) -> dict[int, list[HalfSet]]:
                            + band_pen(b2.end - b1.end, *st.band_f2f1_b,
                                       st.w_f2f1)
                            + band_pen(b1.tm - b2.tm, *st.band_tm_gap_b,
+                                      st.w_tm_gap)
+                           + band_pen(b1.tm - b3.tm, *st.band_tm_gap_ob,
                                       st.w_tm_gap))
                     # het gat B2->B3 zit al in b3.penalty, zie _outer_lookup
                     out.setdefault(e2, []).append(
@@ -987,7 +1022,19 @@ def design(seq: str, st: LampSettings | None = None) -> list[LampSet]:
                                     st, loop_cache)
                     lb = _best_loop(seq, b.inner.end, b.mid.start, "LB", "+",
                                     st, loop_cache)
-                    pen = (f.penalty + b.penalty
+                    # De loop-primers tellen mee met hun eigen kwaliteit
+                    # (Tm, lengte, GC, plus 1,0 als hun Tm uit het noodvenster
+                    # komt) en met hun plek in de ladder. Dat ontbrak: een LB
+                    # van 53,7 C onder een B2 van 55,3 kostte niets, terwijl
+                    # maar 7% van de gepubliceerde sets dat doet.
+                    lus_pen = 0.0
+                    if lf is not None:
+                        lus_pen += lf.penalty + band_pen(
+                            lf.tm - f.mid.tm, *st.band_tm_gap_lf, st.w_tm_gap)
+                    if lb is not None:
+                        lus_pen += lb.penalty + band_pen(
+                            lb.tm - b.mid.tm, *st.band_tm_gap_lb, st.w_tm_gap)
+                    pen = (f.penalty + b.penalty + lus_pen
                            + band_pen(b.mid.end - f.mid.start,
                                       *st.band_amplicon, st.w_amplicon)
                            + band_pen(b.outer.end - f.outer.start,
@@ -1034,7 +1081,12 @@ _VENSTER_VAN = {"outer": "tm_outer", "mid": "tm_mid",
 
 def _oligo_terms(o: Oligo, rol: str, st: LampSettings) -> dict:
     """De drie banden die de straf van een losse primer opmaken."""
-    venster = getattr(st, _VENSTER_VAN[rol])
+    # Een loop-primer uit het noodvenster is met dat ruimere venster gescoord,
+    # dus dan is dat ook de maatstaf voor de verschuiving van de band.
+    if rol == "loop" and getattr(o, "relaxed", False):
+        venster = st.tm_loop_relaxed
+    else:
+        venster = getattr(st, _VENSTER_VAN[rol])
     mid_ijk = (_IJK_VENSTER[rol][0] + _IJK_VENSTER[rol][1]) / 2
     verschuif = (venster[0] + venster[1]) / 2 + st.tm_opt_shift - mid_ijk
     b_tm = getattr(st, "band_tm_" + rol)
@@ -1055,12 +1107,11 @@ def score_terms(s: "LampSet", st: LampSettings) -> dict[str, float]:
     """Waar de LAMP-score van een set vandaan komt, term voor term.
 
     Dit rekent de score opnieuw uit in plaats van hem te onthouden, zodat de
-    uitsplitsing niet uit de pas kan lopen met de zoeker: de som hoort exact
-    gelijk te zijn aan `s.penalty`, en een test bewaakt dat.
+    uitsplitsing niet uit de pas kan lopen met de zoeker. De som is gelijk aan
+    `s.penalty` op afrondruis na: de zoeker rondt per tussenstap af op drie
+    decimalen, hier gebeurt dat een keer aan het eind, wat tot ongeveer 0,005
+    kan schelen. Een test bewaakt die grens.
 
-    LF en LB staan hier bewust niet bij. Hun Tm, lengte en GC tellen niet mee
-    in de setscore - alleen of ze er zijn (loop_penalty). Dat is een
-    beperking van de score, geen vergissing in deze uitsplitsing.
     """
     st = _with_salt_windows(st)
     uit: dict[str, float] = {}
@@ -1069,18 +1120,30 @@ def score_terms(s: "LampSet", st: LampSettings) -> dict[str, float]:
         if hoeveel:
             uit[waar] = round(uit.get(waar, 0.0) + hoeveel, 6)
 
-    for o, rol in ((s.f3, "outer"), (s.b3, "outer"),
-                   (s.f2, "mid"), (s.b2, "mid"),
-                   (s.f1, "inner"), (s.b1, "inner")):
+    rollen = [(s.f3, "outer"), (s.b3, "outer"), (s.f2, "mid"), (s.b2, "mid"),
+               (s.f1, "inner"), (s.b1, "inner")]
+    if s.lf is not None:
+        rollen.append((s.lf, "loop"))
+    if s.lb is not None:
+        rollen.append((s.lb, "loop"))
+    for o, rol in rollen:
         for naam, waarde in _oligo_terms(o, rol, st).items():
             tel(naam + " van de primers", waarde)
+        if getattr(o, "relaxed", False):
+            tel("loop-primer uit het noodvenster", 1.0)
 
     tel("gat F3->F2 en B2->B3",
         band_pen(s.f2.start - s.f3.end, *st.band_gap_f, st.w_gap)
         + band_pen(s.b3.start - s.b2.end, *st.band_gap_b, st.w_gap))
-    tel("Tm-sprong naar F1c/B1c",
+    tel("Tm-ladder binnen de set",
         band_pen(s.f1.tm - s.f2.tm, *st.band_tm_gap_f, st.w_tm_gap)
-        + band_pen(s.b1.tm - s.b2.tm, *st.band_tm_gap_b, st.w_tm_gap))
+        + band_pen(s.b1.tm - s.b2.tm, *st.band_tm_gap_b, st.w_tm_gap)
+        + band_pen(s.f1.tm - s.f3.tm, *st.band_tm_gap_of, st.w_tm_gap)
+        + band_pen(s.b1.tm - s.b3.tm, *st.band_tm_gap_ob, st.w_tm_gap)
+        + (band_pen(s.lf.tm - s.f2.tm, *st.band_tm_gap_lf, st.w_tm_gap)
+           if s.lf is not None else 0.0)
+        + (band_pen(s.lb.tm - s.b2.tm, *st.band_tm_gap_lb, st.w_tm_gap)
+           if s.lb is not None else 0.0))
     tel("F2->F1c afstand",
         band_pen(s.f1.start - s.f2.start, *st.band_f2f1_f, st.w_f2f1)
         + band_pen(s.b2.end - s.b1.end, *st.band_f2f1_b, st.w_f2f1))
