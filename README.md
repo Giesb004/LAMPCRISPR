@@ -146,6 +146,45 @@ Lukt het met de standaardeisen niet (AT- of GC-rijk target), dan worden de
 eisen in stappen verruimd en wordt op stderr gemeld wát er is losgelaten.
 Uitschakelen met `--no-relax`.
 
+## Wat we uit de NEB technical note (2025) hebben overgenomen
+
+*LAMP Primer Design using the NEB LAMP Primer Design Tool: Critical
+Considerations for Assay Robustness, Speed and Sensitivity* — Colosimo, Tanner
+en Patton. Dit is de enige bron met **eigen metingen** aan speed (tijd tot
+detectie) en sensitiviteit, en waar die botsen met onze p25–p75 over
+gepubliceerde sets, wint de meting: de praktijk zegt wat mensen doen, NEB wat
+sneller is.
+
+| NEB-specificatie | bij ons |
+|---|---|
+| F2–B2 **120–160 bp**; daarboven tot 8 min trager en minder gevoelig (fig. 4, 5) | **overgenomen** — `band_amplicon` was 145–164 uit de praktijk |
+| Loop-primer Tm **64–66 °C**, sneller en gevoeliger dan 60–66 (fig. 6, 7) | **overgenomen** — de praktijk zet ze lager; zie hieronder |
+| ΔG van de einden ≤ −4 kcal/mol over de **laatste 6 nt** | **overgenomen** — we rekenden over 5 |
+| Hoogstens **3 G's of C's achter elkaar** aan het 3'-eind | **overgenomen** als strafterm (5 % van de gepubliceerde primers overtreedt het) |
+| F2–F3 gat: tool-standaard **0–60**, tekst noemt 40–60 optimum | **band uitgezet binnen 0–60** — zie hieronder |
+| Tm F1c/B1c 64–66, F2/B2 en F3/B3 59–61, bij 50 mM Na⁺ en 8 mM Mg²⁺ | zat er al in, als ladder plus absolute banden |
+| Concentraties 1,6 / 0,4 / 0,2 µM (8 : 2 : 1) | zat er al in, sinds de Tm per rol gerekend wordt |
+| Lengte 18–22 nt | **niet overgenomen** — 23 % van de 302 gepubliceerde primers is langer; onze band is 18–23 afhankelijk van de rol |
+| GC 40–60 % | **deels** — onze band is 42–57, maar het harde venster blijft 30–70 omdat de praktijk daar p5 33 heeft |
+| Hairpins met 3'-complementariteit zijn het gevaarlijke type (fig. 8–10) | **nog niet** — we wegen de sterkste haarspeld, niet waar hij zit |
+| Aantal structuren onder −3 en −4 kcal/mol bij 65 °C onderscheidt goede van slechte sets (fig. 10) | **nog niet** — we tellen de last per paar, niet het aantal |
+| PAGE/HPLC voor FIP en BIP | labadvies, geen ontwerpparameter |
+
+### Twee plekken waar de bronnen elkaar tegenspreken
+
+**Loop-primer Tm.** NEB meet dat 64–66 °C sneller is dan 60–66 — op één van
+hun genen 8,8 tegen 13,8 minuten — en gevoeliger. Dat is dezelfde Tm als
+F1c/B1c. Onze 41 gepubliceerde sets zetten loop-primers juist *onder* de
+binnenste primers (LF mediaan 2,3 °C onder F1c). Hier wint de meting: de
+loop-band is nu de inner-band min 1,78 °C, het verschil dat volgt uit 0,4 µM
+tegen 1,6 µM.
+
+**Het gat F3→F2.** NEB's tool-standaard is 0–60, maar hun tekst noemt 40–60 het
+optimum — zonder figuur, anders dan bij F2–B2. De gepubliceerde praktijk zit op
+mediaan 3 nt (p95 19). Een band op p25–p75 zou een gat van 40 met twee
+strafpunten belasten terwijl NEB dat optimaal noemt. Zolang geen meting dat
+beslecht, sturen we binnen 0–60 niet meer.
+
 ## Waarom F1c en B1c de hoogste Tm hebben
 
 Niet om ze later te laten binden — ze binden het target helemaal niet.
@@ -514,6 +553,30 @@ bezet, dus **LF en LB blijven allebei bruikbaar**. Het programma dwingt de
 core daarvoor af op minstens PAM + langste spacer + 2 nt. Zonder die eis
 ontwerpt een designer prachtige sets met een core van 19 nt, waar het crRNA
 simpelweg niet in past.
+
+#### Wat de core-plaatsing kost volgens NEB
+
+Dit is de scherpste meetbare prijs van het hele ontwerp. PAM plus protospacer
+dwingen de core naar ongeveer 26 nt, en die nt'en zitten **allemaal in het
+F2–B2 amplicon**. NEB meet dat een F2–B2 boven 160 bp tot 8 minuten trager is
+en minder gevoelig.
+
+Gemeten op twee testtargets, over alle kandidaten die de zoeker overweegt:
+
+| plaatsing | F2–B2 (p5 / mediaan / p95) | binnen NEB's 120–160 |
+|---|---|---|
+| `core` | 166–168 / 189–190 / 199 | **0 van 519** en **1 van 686** |
+| `loop-replace` | 145 / 168–177 / 199 | 23–37 % |
+
+Het theoretisch minimum voor core-plaatsing is 144 nt (F2 18 + lus 23 + F1c 18
++ core 26 + B1c 18 + lus 23 + B2 18), dus het kán, maar in de praktijk komt het
+er niet uit. **Het crRNA in de core zetten betekent dus: buiten NEB's
+optimale amplicon-lengte.** De score laat dat nu ook zien — op de demo scoort
+de beste core-set 3,2 en de beste loop-set 0,6.
+
+Dat is geen reden om de optie weg te halen: LF én LB blijven bruikbaar, en dat
+is precies waarom je hem zou kiezen. Maar het is wel de prijs, en die staat nu
+in het getal in plaats van erbuiten.
 
 #### Hoe kort moet die core zijn?
 

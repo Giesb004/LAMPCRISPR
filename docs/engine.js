@@ -158,6 +158,20 @@
   }
 
   var _hpCache = new Map();
+  /* Langste reeks G/C in de laatste `window` nt van het 3'-eind. NEB raadt
+   * een GC-klem aan in de laatste zes basen, maar waarschuwt tegen meer dan
+   * drie G's of C's achter elkaar aan dat eind. */
+  function gcRun3p(seq, window) {
+    window = window === undefined ? 6 : window;
+    var staart = seq.toUpperCase().slice(-window);
+    var best = 0, nu = 0;
+    for (var i = 0; i < staart.length; i++) {
+      nu = (staart[i] === 'G' || staart[i] === 'C') ? nu + 1 : 0;
+      if (nu > best) best = nu;
+    }
+    return best;
+  }
+
   function maxHomopolymer(seq) {
     var hit = _hpCache.get(seq);
     if (hit !== undefined) return hit;
@@ -298,11 +312,17 @@
        * verschuiving zet het optimum terug op de 65 C-waarde. */
       tm_opt_shift: 0.0,
       gc: [30.0, 70.0], max_homopolymer: 4,
+      /* NEB: hoogstens 3 G's of C's achter elkaar aan het 3'-eind.
+       * Straffen, niet afkeuren: 5% van de gepubliceerde primers
+       * heeft er meer. */
+      gc_run_3p_max: 3, gc_run_3p_penalty: 0.25,
       /* -4,0 is de drempel van Primer Explorer en de NEB-tool; op de 220
        * gepubliceerde primers met een vrij 3'-eind faalt er precies een, en op
        * een willekeurig target verdwijnt 3-6% van de kandidaten zonder dat er
        * een set wegvalt. */
       dg_end_max: -4.0,
+      /* NEB rekent dit over de laatste 6 nt, niet 5. */
+      dg_end_len: 6,
       /* Het 5'-eind van F1c/B1c wordt in FIP/BIP het eind dat de lus vormt,
        * dus daar telt stabiliteit; bij de andere primers is het 3'-eind het
        * eind dat verlengd wordt en dat dekt dg_end_max al af. Primer Explorer
@@ -333,7 +353,7 @@
       band_tm_outer: [52.4, 56.4, 51.3, 57.3],
       band_tm_mid: [55.6, 60.0, 53.8, 62.3],
       band_tm_inner: [59.3, 63.7, 58.0, 64.8],
-      band_tm_loop: [56.9, 59.7, 55.2, 60.8],
+      band_tm_loop: [57.5, 61.9, 56.2, 63.0],
       w_tm: 0.5,
       band_len_outer: [18.0, 20.0, 17.0, 23.0],
       band_len_mid: [19.0, 21.0, 17.1, 24.0],
@@ -357,8 +377,8 @@
       /* LF/LB ten opzichte van hun middelste primer. Op werkconcentratie
        * liggen ze er iets onder, want LF/LB zitten op 0,4 uM en F2/B2 op
        * 1,6 uM. Naar boven geen grens. */
-      band_tm_gap_lf: [-1.8, 99.0, -4.7, 99.0],
-      band_tm_gap_lb: [-0.6, 99.0, -3.6, 99.0],
+      band_tm_gap_lf: [0.0, 99.0, -3.0, 99.0],
+      band_tm_gap_lb: [0.0, 99.0, -3.0, 99.0],
       w_tm_gap: 0.5,
       band_gc: [42.1, 57.1, 33.3, 64.7], w_gc: 0.25,
       /* F2->F1c op de literatuurmaat: 5'-eind F2 tot 5'-eind van de
@@ -366,11 +386,11 @@
       band_f2f1_f: [41.0, 54.0, 40.0, 60.0],
       band_f2f1_b: [50.0, 60.0, 41.0, 61.0],
       w_f2f1: 1.0,
-      band_gap_f: [0.0, 12.0, 0.0, 19.0],
-      band_gap_b: [2.0, 12.0, 0.0, 20.0],
+      band_gap_f: [0.0, 60.0, 0.0, 60.0],
+      band_gap_b: [0.0, 60.0, 0.0, 60.0],
       w_gap: 0.5,
       band_loop_room: [23.0, 37.8, 20.0, 42.0], w_loop_room: 0.5,
-      band_amplicon: [145.0, 164.0, 135.0, 179.0], w_amplicon: 1.0,
+      band_amplicon: [120.0, 160.0, 110.0, 176.0], w_amplicon: 1.0,
       band_f3b3: [194.0, 216.0, 187.0, 235.0], w_f3b3: 0.5,
       band_core: [0.0, 12.0, 0.0, 28.0], w_core: 1.0,
       band_dimer: [-7.5, 0.0, -11.4, 0.0], w_dimer: 0.75,
@@ -528,18 +548,22 @@
         if (maxHomopolymer(primer) > st.max_homopolymer) continue;
         var t = tmOfRole(st, primer, rol);
         if (!(tmLo <= t && t <= tmHi)) continue;
-        var dg3 = dgEnd(primer, 5, true);
+        var dg3 = dgEnd(primer, st.dg_end_len, true);
         /* De 3'-eis geldt alleen waar het 3'-eind ook echt verlengd wordt:
          * F3/B3, F2/B2 en LF/LB. Bij F1c/B1c ligt dat eind in FIP/BIP midden
          * in het molecuul; daar telt juist het 5'-eind, dat de lus vormt.
          * Zo doet Primer Explorer het ook. */
         if (name === 'F1' || name === 'B1') {
-          if (dgEnd(primer, 5, false) > st.dg_end5_max) continue;
+          if (dgEnd(primer, st.dg_end_len, false) > st.dg_end5_max) continue;
         } else if (dg3 > st.dg_end_max) continue;
         var pen = bandPen(t, bTm[0] + verschuif, bTm[1] + verschuif,
                           bTm[2] + verschuif, bTm[3] + verschuif, st.w_tm);
         pen += bandOf(bLen, length, st.w_len);
         pen += bandOf(st.band_gc, gc, st.w_gc);
+        if (name !== 'F1' && name !== 'B1') {
+          var over = gcRun3p(primer) - st.gc_run_3p_max;
+          if (over > 0) pen += over * st.gc_run_3p_penalty;
+        }
         var sc = maxSelfComplement(primer, 5);
         if (sc) pen += (sc - 4) * 0.8;
         out.push(mkOligo(name, start, start + length, strand, primer,
@@ -888,6 +912,10 @@
       lengte: bandOf(st['band_len_' + rol], o.end - o.start, st.w_len),
       GC: bandOf(st.band_gc, o.gc, st.w_gc)
     };
+    if (rol !== 'inner') {
+      var over = gcRun3p(o.seq) - st.gc_run_3p_max;
+      if (over > 0) uit["G/C-reeks aan het 3'-eind"] = over * st.gc_run_3p_penalty;
+    }
     var sc = maxSelfComplement(o.seq, 5);
     if (sc) uit.zelfcomplement = (sc - 4) * 0.8;
     return uit;

@@ -296,7 +296,9 @@ def test_vijfprime_eis_geldt_voor_f1c_en_b1c():
         kand = _candidates(SEQ, naam, streng, st.len_f1, st.tm_inner, st)
         assert kand
         for o in kand:
-            assert dg_end(o.seq, 5, three_prime=False) <= st.dg_end5_max, (
+            # over st.dg_end_len nt: NEB specificeert 6, niet 5
+            assert dg_end(o.seq, st.dg_end_len,
+                          three_prime=False) <= st.dg_end5_max, (
                 f"{naam} met een te los 5'-eind kwam er toch door: {o.seq}")
 
     # de eis doet ook echt iets: zonder drempel komen er meer kandidaten door
@@ -307,7 +309,7 @@ def test_vijfprime_eis_geldt_voor_f1c_en_b1c():
 
     # en hij geldt niet voor de buitenprimers, waar het 3'-eind telt
     buiten = _candidates(SEQ, "F3", "+", st.len_f3, st.tm_outer, st)
-    assert any(dg_end(o.seq, 5, three_prime=False) > st.dg_end5_max
+    assert any(dg_end(o.seq, st.dg_end_len, three_prime=False) > st.dg_end5_max
                for o in buiten), "F3 zou niet aan de 5'-eis getoetst moeten zijn"
 
 
@@ -646,7 +648,8 @@ def test_drieprime_eis_alleen_waar_het_eind_verlengd_wordt():
     for s in SETS:
         for o in s.oligos():
             if o.name in ("F1", "B1"):
-                assert dg_end(o.seq, 5, three_prime=False) <= st.dg_end5_max, \
+                assert dg_end(o.seq, st.dg_end_len,
+                              three_prime=False) <= st.dg_end5_max, \
                     f"{o.name} 5'-eind"
             else:
                 assert o.dg3 <= st.dg_end_max, f"{o.name}: {o.dg3}"
@@ -1035,3 +1038,60 @@ def test_loop_primers_tellen_mee_in_de_score():
                 continue
             kosten = sum(_oligo_terms(lp, "loop", st).values())
             assert kosten >= 0.0
+
+
+def test_neb_specificaties_uit_de_technical_note():
+    """De harde getallen uit NEB's technical note (2025) zitten erin.
+
+    Waar NEB iets gemeten heeft wint dat van onze p25-p75 over gepubliceerde
+    sets: de praktijk zegt wat mensen doen, de meting wat sneller is.
+    """
+    from lampcrispr.thermo import gc_run_3p
+    st = LampSettings()
+    # F2-B2 van 120-160 bp (hun figuur 4 en 5: boven 160 tot 8 min trager)
+    assert st.band_amplicon[0] == 120.0 and st.band_amplicon[1] == 160.0
+    # eind-dG over de laatste 6 nt
+    assert st.dg_end_len == 6
+    assert st.dg_end_max == -4.0 and st.dg_end5_max == -4.0
+    # loop-primers even stabiel als F1c/B1c (hun figuur 6 en 7)
+    from lampcrispr.design import conc_for
+    from lampcrispr.thermo import tm as _tm
+    ref = "ACGTGACCTGATCGAATCGGTT"
+    d = (_tm(ref, conc_for(st, "inner"), st.na_mM, st.mg_mM, st.dntp_mM)
+         - _tm(ref, conc_for(st, "loop"), st.na_mM, st.mg_mM, st.dntp_mM))
+    for i in range(4):
+        assert abs(st.band_tm_loop[i] - (st.band_tm_inner[i] - d)) < 0.2, i
+    # hoogstens 3 G/C achter elkaar aan het 3'-eind
+    assert st.gc_run_3p_max == 3
+    assert gc_run_3p("AAAAAAAAAAAAAAAGGCCA") == 4
+    assert gc_run_3p("AAAAAAAAAAAAAAAGACTA") == 1
+    # en dat kost echt iets in de score
+    sets = run(SEQ, st, cr.Settings(), top=3)
+    assert sets
+    for s in sets:
+        for o in (s.f3, s.b3, s.f2, s.b2):
+            assert gc_run_3p(o.seq) <= 5, o.seq
+
+
+def test_crrna_in_de_core_kost_amplicon_lengte():
+    """De core-optie wijkt bewust af van NEB, en dat moet zichtbaar zijn.
+
+    PAM plus protospacer dwingen de core naar ~26 nt, en die nt'en zitten
+    allemaal in het F2-B2 amplicon. Op twee testtargets haalt geen enkele
+    core-kandidaat NEB's 120-160 bp, terwijl loop-plaatsing dat wel doet. De
+    score hoort dat verschil te laten zien in plaats van het te verbergen.
+    """
+    from lampcrispr.pipeline import run_with_notes
+    kern, _ = run_with_notes(SEQ, LampSettings(), cr.Settings(), top=3,
+                             placement="core")
+    lus, _ = run_with_notes(SEQ, LampSettings(), cr.Settings(), top=3,
+                            placement="loop-replace")
+    assert kern and lus
+    amp = lambda s: s.b2.end - s.f2.start          # noqa: E731
+    # de core-optie levert een langer amplicon en dus een hogere score op
+    assert amp(kern[0]) > amp(lus[0]), (amp(kern[0]), amp(lus[0]))
+    assert kern[0].penalty > lus[0].penalty, (kern[0].penalty, lus[0].penalty)
+    # en de core zit tegen de vloer aan, niet ruimer dan nodig
+    from lampcrispr.pipeline import effective_core_min
+    vloer = effective_core_min(cr.Settings())
+    assert kern[0].core[1] - kern[0].core[0] >= vloer

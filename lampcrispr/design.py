@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, asdict, replace
 
-from .thermo import (dg_end, gc_percent, max_homopolymer, max_self_complement,
+from .thermo import (dg_end, gc_percent, gc_run_3p, max_homopolymer, max_self_complement,
                      revcomp, tm)
 
 
@@ -166,11 +166,19 @@ class Settings:
 
     gc: tuple[float, float] = (30.0, 70.0)   # 302 gepubliceerde primers: p5 33, p95 65
     max_homopolymer: int = 4          # 5+ identieke basen wordt afgekeurd
+    # NEB: hoogstens 3 G's of C's achter elkaar aan het 3'-eind. Niet
+    # afkeuren maar straffen: 5% van de gepubliceerde primers heeft er meer.
+    gc_run_3p_max: int = 3
+    gc_run_3p_penalty: float = 0.25
     # 3'-eind dG37 moet hier onder liggen. -4,0 is de drempel van Primer
     # Explorer en de NEB-tool; op de 220 gepubliceerde primers met een vrij
     # 3'-eind faalt er precies een (1 van de 41 sets), en op een willekeurig
     # target verdwijnt 3-6% van de kandidaten zonder dat er een set wegvalt.
     dg_end_max: float = -4.0
+    # NEB rekent dit over de laatste 6 nt, niet 5. Op 220 gepubliceerde
+    # primers met een vrij 3'-eind faalt dan niemand meer op -4,0 (tegen 1 bij
+    # 5 nt), dus de eis wordt iets milder; het is wel wat NEB specificeert.
+    dg_end_len: int = 6
     # Het 5'-eind van F1c/B1c wordt in FIP/BIP het eind dat de lus vormt, dus
     # daar telt stabiliteit; bij de andere primers is het 3'-eind het eind dat
     # verlengd wordt, en dat dekt de regel hierboven al af. Primer Explorer en
@@ -237,7 +245,13 @@ class Settings:
     band_tm_outer: tuple = (52.4, 56.4, 51.3, 57.3)
     band_tm_mid: tuple = (55.6, 60.0, 53.8, 62.3)
     band_tm_inner: tuple = (59.3, 63.7, 58.0, 64.8)
-    band_tm_loop: tuple = (56.9, 59.7, 55.2, 60.8)
+    # NEB meet dit (figuur 6 en 7): loop-primers met een Tm van 64-66 C zijn
+    # sneller dan 60-66 - 8,8 tegen 13,8 minuten op een van hun genen - en
+    # gevoeliger. Dat is dezelfde Tm als F1c/B1c, terwijl de gepubliceerde
+    # praktijk ze eronder zet. Hier wint de meting van de praktijk. Vertaald
+    # naar onze schaal: dezelfde sequentiestabiliteit als de inner-band, min
+    # 1,78 C omdat LF/LB op 0,4 uM zitten en F1c/B1c op 1,6 uM.
+    band_tm_loop: tuple = (57.5, 61.9, 56.2, 63.0)
     w_tm: float = 0.5
     band_len_outer: tuple = (18.0, 20.0, 17.0, 23.0)
     band_len_mid: tuple = (19.0, 21.0, 17.1, 24.0)
@@ -263,8 +277,11 @@ class Settings:
     # LF/LB horen boven hun middelste primer te liggen: 77% respectievelijk
     # 93% van de gepubliceerde sets doet dat. Ten opzichte van F1c/B1c is er
     # geen regel (33% ligt erboven), dus die kant blijft open.
-    band_tm_gap_lf: tuple = (-1.8, 99.0, -4.7, 99.0)
-    band_tm_gap_lb: tuple = (-0.6, 99.0, -3.6, 99.0)
+    # De absolute loop-band hierboven legt NEB's eis al vast; dit is alleen nog
+    # een rem op het geval dat een loop-primer onder zijn eigen middelste
+    # primer zakt.
+    band_tm_gap_lf: tuple = (0.0, 99.0, -3.0, 99.0)
+    band_tm_gap_lb: tuple = (0.0, 99.0, -3.0, 99.0)
     w_tm_gap: float = 0.5
     band_gc: tuple = (42.1, 57.1, 33.3, 64.7)
     w_gc: float = 0.25
@@ -275,12 +292,24 @@ class Settings:
     band_f2f1_f: tuple = (41.0, 54.0, 40.0, 60.0)
     band_f2f1_b: tuple = (50.0, 60.0, 41.0, 61.0)
     w_f2f1: float = 1.0
-    band_gap_f: tuple = (0.0, 12.0, 0.0, 19.0)
-    band_gap_b: tuple = (2.0, 12.0, 0.0, 20.0)
+    # Hier spreken de bronnen elkaar tegen en sturen we daarom niet binnen het
+    # toegestane bereik. Onze 41 gepubliceerde sets hebben een gat van mediaan
+    # 3 nt (p95 19), maar NEB geeft als standaardinstelling 0-60 en noemt in de
+    # tekst 40-60 als optimum - zonder meting erbij, anders dan bij F2-B2. Een
+    # band op p25-p75 zou een gat van 40 met twee strafpunten belasten terwijl
+    # NEB dat juist optimaal noemt. Zolang we niet weten wie gelijk heeft,
+    # straffen we binnen 0-60 niet.
+    band_gap_f: tuple = (0.0, 60.0, 0.0, 60.0)
+    band_gap_b: tuple = (0.0, 60.0, 0.0, 60.0)
     w_gap: float = 0.5
     band_loop_room: tuple = (23.0, 37.8, 20.0, 42.0)
     w_loop_room: float = 0.5
-    band_amplicon: tuple = (145.0, 164.0, 135.0, 179.0)
+    # Hier wint NEB van onze p25-p75. Hun technical note (2025) meet dit: over
+    # 14 primersets op 3 genen loopt de tijd tot detectie op zodra F2-B2 boven
+    # de 160 bp komt, met een verschil tot 8 minuten, en de gevoeligheid zakt
+    # mee. Dat is directe meting tegen onze 145-164 uit de praktijk; de
+    # praktijk zegt wat mensen doen, NEB wat sneller is.
+    band_amplicon: tuple = (120.0, 160.0, 110.0, 176.0)
     w_amplicon: float = 1.0
     band_f3b3: tuple = (194.0, 216.0, 187.0, 235.0)
     w_f3b3: float = 0.5
@@ -369,7 +398,7 @@ def _candidates(seq: str, name: str, strand: str, lengths: tuple[int, int],
             t = st.tm_of(primer, rol)
             if not (tm_lo <= t <= tm_hi):
                 continue
-            dg3 = dg_end(primer, 5, three_prime=True)
+            dg3 = dg_end(primer, st.dg_end_len, three_prime=True)
             # De 3'-eis geldt alleen waar het 3'-eind ook echt verlengd wordt:
             # F3/B3, F2/B2 en LF/LB. Bij F1c/B1c ligt dat eind in FIP/BIP
             # midden in het molecuul en gebeurt er nooit iets mee; daar telt
@@ -378,7 +407,8 @@ def _candidates(seq: str, name: str, strand: str, lengths: tuple[int, int],
             # met de gepubliceerde praktijk: 6 van de 41 sets tegen 1 set op de
             # 3'-einden die wel verlengd worden.
             if name in ("F1", "B1"):
-                if dg_end(primer, 5, three_prime=False) > st.dg_end5_max:
+                if dg_end(primer, st.dg_end_len,
+                          three_prime=False) > st.dg_end5_max:
                     continue
             elif dg3 > st.dg_end_max:
                 continue
@@ -391,6 +421,11 @@ def _candidates(seq: str, name: str, strand: str, lengths: tuple[int, int],
                            b_tm[2] + verschuif, b_tm[3] + verschuif, st.w_tm)
             pen += band_pen(length, *b_len, st.w_len)
             pen += band_pen(gc, *st.band_gc, st.w_gc)
+            if name not in ("F1", "B1"):
+                # alleen waar het 3'-eind ook echt verlengd wordt
+                over = gc_run_3p(primer) - st.gc_run_3p_max
+                if over > 0:
+                    pen += over * st.gc_run_3p_penalty
             sc = max_self_complement(primer, 5)
             if sc:
                 pen += (sc - 4) * 0.8
@@ -773,6 +808,10 @@ def _oligo_terms(o: Oligo, rol: str, st: Settings) -> dict:
                            st.w_len),
         "GC": band_pen(o.gc, *st.band_gc, st.w_gc),
     }
+    if rol != "inner":
+        over = gc_run_3p(o.seq) - st.gc_run_3p_max
+        if over > 0:
+            uit["G/C-reeks aan het 3'-eind"] = over * st.gc_run_3p_penalty
     sc = max_self_complement(o.seq, 5)
     if sc:
         uit["zelfcomplement"] = (sc - 4) * 0.8

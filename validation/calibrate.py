@@ -192,13 +192,38 @@ def main() -> int:
         regels.append((veld, (round(kwantiel(v, .5), 1), 0.0,
                               round(kwantiel(v, .05), 1), 0.0)))
 
+    # Velden waar we bewust van de meting afwijken, met de reden erbij. De
+    # gepubliceerde praktijk zegt wat mensen doen; waar NEB het gemeten heeft,
+    # wint de meting.
+    BEWUST_ANDERS = {
+        "band_amplicon":
+            "NEB meet dat F2-B2 boven 160 bp trager is (tot 8 min) en minder "
+            "gevoelig; wij volgen 120-160 in plaats van p25-p75 (145-164).",
+        "band_tm_loop":
+            "NEB meet dat loop-primers met Tm 64-66 C sneller en gevoeliger "
+            "zijn dan 60-66; de praktijk zet ze lager. Vertaald naar onze "
+            "werkconcentratie is dat de inner-band min 1,78 C.",
+        "band_gap_f":
+            "NEB geeft 0-60 als standaard en noemt 40-60 optimum, de praktijk "
+            "mediaan 3. Zonder meting die dat beslecht sturen we binnen 0-60 "
+            "niet.",
+        "band_gap_b": "idem band_gap_f.",
+        "band_tm_gap_lf":
+            "De absolute loop-band legt NEB's eis al vast; dit is alleen nog "
+            "een rem op een loop-primer onder zijn eigen middelste primer.",
+        "band_tm_gap_lb": "idem band_tm_gap_lf.",
+    }
+
     afwijking = 0
     for veld, nieuw in regels:
         huidig = tuple(getattr(st, veld)) if hasattr(st, veld) else None
         merk = ""
         if huidig is not None and tuple(round(x, 1) for x in huidig) != nieuw:
-            merk = f"   <-- staat nu op {huidig}"
-            afwijking += 1
+            if veld in BEWUST_ANDERS:
+                merk = f"   (bewust {huidig}: {BEWUST_ANDERS[veld]})"
+            else:
+                merk = f"   <-- staat nu op {huidig}"
+                afwijking += 1
         if args.python:
             print(f"    {veld}: tuple = {nieuw}{merk}")
         else:
@@ -206,7 +231,7 @@ def main() -> int:
     if afwijking:
         print(f"\n{afwijking} veld(en) wijken af van wat in Settings staat.")
         return 1
-    print("\nSettings komt overeen met de meting.")
+    print("\nSettings komt overeen met de meting, op de bewuste afwijkingen na.")
     return 0
 
 

@@ -112,6 +112,24 @@ def dg_end(seq: str, n: int = 5, three_prime: bool = True) -> float:
 
 
 @lru_cache(maxsize=1 << 18)
+def gc_run_3p(seq: str, window: int = 6) -> int:
+    """Langste reeks G/C in de laatste `window` nt van het 3'-eind.
+
+    NEB raadt een GC-klem in de laatste zes basen aan, maar waarschuwt tegen
+    meer dan drie G's of C's achter elkaar aan dat eind: dat geeft minder
+    robuuste sets en lastiger synthese. Op 220 gepubliceerde primers met een
+    vrij 3'-eind heeft 5% er meer dan drie.
+    """
+    staart = seq.upper()[-window:]
+    best = nu = 0
+    for c in staart:
+        nu = nu + 1 if c in "GC" else 0
+        if nu > best:
+            best = nu
+    return best
+
+
+@lru_cache(maxsize=1 << 18)
 def max_homopolymer(seq: str) -> int:
     best = run = 1
     for i in range(1, len(seq)):
