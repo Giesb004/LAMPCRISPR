@@ -317,7 +317,10 @@
        * reactie hiervan af, dan schuiven de vensters mee (zie saltShift). */
       cal_dnac_nM: 250.0, cal_na_mM: 50.0, cal_mg_mM: 0.0, cal_dntp_mM: 0.0,
       per_anchor: 25, per_pos: 8, max_sets: 1500, max_half_sets: 1500,
-      min_separation: 40,
+      /* 0 = geen afstandseis tussen getoonde sets: de beste regio mag de
+       * hele lijst vullen. Bijna-gelijke sets zijn al weggedund door
+       * dedupe_grid. Hoger zetten geeft juist spreiding over het target. */
+      min_separation: 0,
       /* p90 over 41 gepubliceerde sets: daaronder zit 10% van wat aantoonbaar
        * werkt. Melden, niet afkeuren. */
       dimer_warn_dg: -12.0, hairpin_warn_dg: -7.0,
@@ -531,8 +534,17 @@
     return byk;
   }
 
-  function outerLookup(byk, maxAnchor, gap, forward) {
+  /* Beste buitenste primer (F3/B3) per positie van de middenprimer. Per
+   * F2-positie overleeft er precies een - op de demo mediaan een uit 249
+   * kandidaten. Dat kan omdat F3/B3 maar van twee dingen afhangen: hun eigen
+   * kwaliteit en het gat naar F2/B2; de F3-B3 lengte en de dimeren zijn
+   * set-criteria die hier nog niet bekend zijn. Het gat wordt met dezelfde
+   * band gewogen als in de setscore; hier stond eerder een losse regel
+   * (0,02 per nt boven 20) die daar niet mee strookte. */
+  function outerLookup(byk, maxAnchor, gap, forward, band, gewicht) {
     var gLo = gap[0], gHi = gap[1];
+    band = band || [0.0, 12.0, 0.0, 19.0];
+    gewicht = gewicht === undefined ? 0.5 : gewicht;
     var out = new Map();
     for (var anchor = 0; anchor <= maxAnchor; anchor++) {
       var best = null;
@@ -544,7 +556,7 @@
         for (var i = 0; i < lst.length; i++) {
           var o = lst[i];
           var gapLen = forward ? (anchor - pos) : (pos - anchor);
-          var pen = o.penalty + Math.max(0, gapLen - 20) * 0.02;
+          var pen = o.penalty + bandOf(band, gapLen, gewicht);
           if (best === null || pen < best.penalty) {
             best = mkOligo(o.name, o.start, o.end, o.strand, o.seq,
                            o.tm, o.gc, o.dg3, rnd(pen, 3));
@@ -597,7 +609,8 @@
     var f3ByEnd = bestPerAnchor(
       candidates(seq, 'F3', '+', st.len_f3, st.tm_outer, st),
       function (o) { return o.end; }, keep);
-    var f3Best = outerLookup(f3ByEnd, seq.length, st.gap_f3_f2, true);
+    var f3Best = outerLookup(f3ByEnd, seq.length, st.gap_f3_f2, true,
+                             st.band_gap_f, st.w_gap);
 
     var dLo = st.f2_to_f1[0], dHi = st.f2_to_f1[1];
     var out = new Map();
@@ -615,8 +628,8 @@
             var loopRoom = f1.start - f2.end;
             var pen = f1.penalty + f2.penalty + f3.penalty
                       + bandOf(st.band_loop_room, loopRoom, st.w_loop_room)
-                      + bandOf(st.band_f2f1_f, f1.start - f2.start, st.w_f2f1)
-                      + bandOf(st.band_gap_f, f2.start - f3.end, st.w_gap);
+                      + bandOf(st.band_f2f1_f, f1.start - f2.start, st.w_f2f1);
+            // het gat F3->F2 zit al in f3.penalty, zie outerLookup
             if (!out.has(s2)) out.set(s2, []);
             out.get(s2).push({ outer: f3, mid: f2, inner: f1,
                                penalty: rnd(pen, 3) });
@@ -642,7 +655,8 @@
     var b3ByStart = bestPerAnchor(
       candidates(seq, 'B3', '-', st.len_f3, st.tm_outer, st),
       function (o) { return o.start; }, keep);
-    var b3Best = outerLookup(b3ByStart, seq.length, st.gap_f3_f2, false);
+    var b3Best = outerLookup(b3ByStart, seq.length, st.gap_f3_f2, false,
+                             st.band_gap_b, st.w_gap);
 
     var dLo = st.f2_to_f1[0], dHi = st.f2_to_f1[1];
     var out = new Map();
@@ -660,8 +674,8 @@
             var loopRoom = b2.start - b1.end;
             var pen = b1.penalty + b2.penalty + b3.penalty
                       + bandOf(st.band_loop_room, loopRoom, st.w_loop_room)
-                      + bandOf(st.band_f2f1_b, b2.end - b1.end, st.w_f2f1)
-                      + bandOf(st.band_gap_b, b3.start - b2.end, st.w_gap);
+                      + bandOf(st.band_f2f1_b, b2.end - b1.end, st.w_f2f1);
+            // het gat B2->B3 zit al in b3.penalty, zie outerLookup
             if (!out.has(e2)) out.set(e2, []);
             out.get(e2).push({ outer: b3, mid: b2, inner: b1,
                                penalty: rnd(pen, 3) });
@@ -808,10 +822,13 @@
     return out;
   }
 
-  /* Houd per plek in de sequentie de best scorende set over. Twintig sets die
-   * allemaal binnen een paar nt van elkaar liggen zijn geen twintig keuzes. */
+  /* Met minSeparation op 0 (de standaard) gebeurt er niets en krijg je gewoon
+   * de beste `limit` sets, ook als ze allemaal in dezelfde regio liggen: als
+   * een regio de beste is, mag hij de lijst vullen. Bijna-gelijke sets zijn
+   * dan al weggedund door dedupe_grid in design(). Hoger zetten geeft juist
+   * spreiding over het target. */
   function diversify(sets, limit, minSeparation) {
-    minSeparation = minSeparation === undefined ? 40 : minSeparation;
+    minSeparation = minSeparation === undefined ? 0 : minSeparation;
     var kept = [];
     for (var i = 0; i < sets.length; i++) {
       var dichtbij = false;

@@ -187,7 +187,10 @@ class Settings:
     per_pos: int = 8                  # lengtevarianten per ankerpositie
     max_sets: int = 1500   # kandidaten die doorgaan naar de crRNA-stap
     dedupe_grid: int = 4   # rastermaat voor de voorselectie (nt)
-    min_separation: int = 40  # getoonde sets moeten zo ver uit elkaar liggen
+    # 0 = geen afstandseis tussen getoonde sets. De beste regio mag de hele
+    # lijst vullen; wie varianten op afstand wil, zet dit hoger. Bijna-gelijke
+    # sets worden sowieso al weggedund door dedupe_grid hieronder.
+    min_separation: int = 0
     # Drempels voor dimeren en hairpins, gemeten als p90 over 41 gepubliceerde
     # sets: daaronder zit 10% van wat aantoonbaar werkt. Melden, niet afkeuren.
     dimer_warn_dg: float = -12.0
@@ -378,11 +381,21 @@ def _best_per_anchor(cands: list[Oligo], key, keep: int) -> dict[int, list[Oligo
 
 
 def _outer_lookup(byk: dict[int, list[Oligo]], anchors: range,
-                  gap: tuple[int, int], forward: bool) -> dict[int, Oligo]:
+                  gap: tuple[int, int], forward: bool,
+                  band: tuple = (0.0, 12.0, 0.0, 19.0),
+                  gewicht: float = 0.5) -> dict[int, Oligo]:
     """Beste buitenste primer (F3/B3) per positie van de middenprimer.
 
-    F3/B3 hangt alleen van de gap-eis af, dus de beste keuze per anker kan
-    vooraf worden bepaald in plaats van in de binnenste lus.
+    Per F2-positie overleeft hier precies een F3 - op de demo mediaan een uit
+    249 kandidaten. Dat kan omdat F3/B3 maar van twee dingen afhangen: hun
+    eigen kwaliteit en het gat naar F2/B2. De andere twee termen waar F3 in
+    voorkomt (de F3-B3 lengte en de dimeren) zijn set-criteria die hier nog
+    niet bekend zijn; dat is de prijs van deze voorselectie.
+
+    Het gat wordt met dezelfde band gewogen als in de setscore. Hier stond
+    eerder een losse regel (0,02 per nt boven 20) die daar niet mee strookte:
+    op de demo koos die bij 67% van de ankers een andere F3, mediaan 0,50
+    strafpunt slechter gemeten op de band zelf.
     """
     g_lo, g_hi = gap
     out: dict[int, Oligo] = {}
@@ -393,7 +406,7 @@ def _outer_lookup(byk: dict[int, list[Oligo]], anchors: range,
         for pos in rng:
             for o in byk.get(pos, ()):
                 gap_len = (anchor - pos) if forward else (pos - anchor)
-                pen = o.penalty + max(0, gap_len - 20) * 0.02
+                pen = o.penalty + band_pen(gap_len, *band, gewicht)
                 if best is None or pen < best.penalty:
                     best = Oligo(o.name, o.start, o.end, o.strand, o.seq,
                                  o.tm, o.gc, o.dg3, round(pen, 3))
@@ -436,7 +449,8 @@ def _build_f_half(seq: str, st: Settings) -> dict[int, list[HalfSet]]:
         _candidates(seq, "F3", "+", st.len_f3, st.tm_outer, st),
         lambda o: o.end, keep)
     f3_best = _outer_lookup(f3_by_end, range(0, len(seq) + 1),
-                            st.gap_f3_f2, forward=True)
+                            st.gap_f3_f2, forward=True,
+                            band=st.band_gap_f, gewicht=st.w_gap)
 
     d_lo, d_hi = st.f2_to_f1
     out: dict[int, list[HalfSet]] = {}
@@ -455,9 +469,8 @@ def _build_f_half(seq: str, st: Settings) -> dict[int, list[HalfSet]]:
                                       st.w_loop_room)
                            # literatuurmaat: 5'-eind F2 tot 5'-eind F1c-regio
                            + band_pen(f1.start - f2.start, *st.band_f2f1_f,
-                                      st.w_f2f1)
-                           + band_pen(f2.start - f3.end, *st.band_gap_f,
-                                      st.w_gap))
+                                      st.w_f2f1))
+                    # het gat F3->F2 zit al in f3.penalty, zie _outer_lookup
                     out.setdefault(s2, []).append(
                         HalfSet(f3, f2, f1, round(pen, 3)))
     for lst in out.values():
@@ -478,7 +491,8 @@ def _build_b_half(seq: str, st: Settings) -> dict[int, list[HalfSet]]:
         _candidates(seq, "B3", "-", st.len_f3, st.tm_outer, st),
         lambda o: o.start, keep)
     b3_best = _outer_lookup(b3_by_start, range(0, len(seq) + 1),
-                            st.gap_f3_f2, forward=False)
+                            st.gap_f3_f2, forward=False,
+                            band=st.band_gap_b, gewicht=st.w_gap)
 
     d_lo, d_hi = st.f2_to_f1
     out: dict[int, list[HalfSet]] = {}
@@ -496,9 +510,8 @@ def _build_b_half(seq: str, st: Settings) -> dict[int, list[HalfSet]]:
                            + band_pen(loop_room, *st.band_loop_room,
                                       st.w_loop_room)
                            + band_pen(b2.end - b1.end, *st.band_f2f1_b,
-                                      st.w_f2f1)
-                           + band_pen(b3.start - b2.end, *st.band_gap_b,
-                                      st.w_gap))
+                                      st.w_f2f1))
+                    # het gat B2->B3 zit al in b3.penalty, zie _outer_lookup
                     out.setdefault(e2, []).append(
                         HalfSet(b3, b2, b1, round(pen, 3)))
     for lst in out.values():
@@ -675,12 +688,18 @@ def _dedupe_grid(sets: list[LampSet], bucket: int,
 
 
 def diversify(sets: list[LampSet], limit: int,
-              min_separation: int = 40) -> list[LampSet]:
+              min_separation: int = 0) -> list[LampSet]:
     """Houd per plek in de sequentie de best scorende set over.
 
-    Twintig sets die allemaal binnen een paar nt van elkaar liggen zijn geen
-    twintig keuzes maar een handvol met ruis eromheen. Een set telt hier pas
-    als eigen optie als hij minstens `min_separation` nt verschoven ligt.
+    Met `min_separation` op 0 (de standaard) gebeurt er niets en krijg je
+    gewoon de beste `limit` sets, ook als ze allemaal in dezelfde regio
+    liggen. Dat is bewust: als een regio de beste is, mag hij de lijst vullen.
+    Bijna-gelijke sets zijn dan al weggedund door het raster in design()
+    (`dedupe_grid`), dus je krijgt geen varianten die 1 nt verschoven zijn.
+
+    Zet je hem hoger, dan telt een set pas als eigen optie als hij minstens
+    zoveel nt verschoven ligt - handig als je juist spreiding over het target
+    wilt in plaats van de beste plek.
     """
     kept: list[LampSet] = []
     for s in sets:

@@ -137,6 +137,72 @@ Lukt het met de standaardeisen niet (AT- of GC-rijk target), dan worden de
 eisen in stappen verruimd en wordt op stderr gemeld wát er is losgelaten.
 Uitschakelen met `--no-relax`.
 
+## F3 en B3: wat ze doen, en wat dat voor het ontwerp betekent
+
+F3 en B3 zijn **verdringingsprimers**. Ze binden buiten F2/B2 en hun verlenging
+duwt de streng los die FIP/BIP gemaakt heeft, zodat die kan opvouwen tot de
+dumbbell. Daarna doen ze niets meer: de exponentiële fase draait volledig op
+FIP/BIP en de loop-primers. Vandaar ook dat ze op 0,2 µM gaan tegen 1,6 µM voor
+FIP/BIP — een factor 8.
+
+Dat heeft drie gevolgen voor het ontwerp:
+
+1. **Ze bepalen de lag, niet of het werkt.** Een matige F3 stelt de start uit;
+   hij maakt de reactie niet kapot. Het plateau en de exponentiële snelheid
+   staan er los van.
+2. **Hun specificiteit weegt relatief zwaar.** F3/B3 maken de eerste kopie van
+   het echte template. Binden ze ergens anders, dan begin je op de verkeerde
+   plek.
+3. **De klassieke vuistregel "F3 kouder dan F2" is zwakker dan hij klinkt.**
+   Gemeten over de 41 gepubliceerde sets, per set:
+
+   | | p5 | p25 | mediaan | p75 | p95 | negatief |
+   |---|---|---|---|---|---|---|
+   | Tm(F3) − Tm(F2) | −3,9 | −1,8 | **−0,9** | −0,0 | +1,5 | 31/41 (75 %) |
+   | Tm(B3) − Tm(B2) | −2,7 | −0,9 | **−0,1** | +0,9 | +1,3 | 21/41 (51 %) |
+   | Tm(F3) − Tm(F1c) | −5,9 | −5,4 | **−5,1** | −3,7 | −1,0 | 41/41 (100 %) |
+
+   Aan de F-kant is er een lichte neiging, aan de B-kant helemaal niets. Wat
+   er wél staat als een huis is dat F3/B3 ruim onder F1c/B1c liggen — en dat
+   zit al in de aparte Tm-banden (outer 52,7–56,7 tegen inner 57,0–61,1). De
+   volgorde waarin FIP en F3 aanhechten wordt in de praktijk door die factor 8
+   in concentratie geregeld, niet door 0,9 °C.
+
+**Wat daaruit volgt voor de zoeker.** Er is geen onderbouwde reden om F3/B3
+anders te kiezen dan: betrouwbaar annealen (de Tm-band), een schoon en
+verlengbaar 3'-eind (de dG-eis), een kort gat naar F2/B2 (`band_gap_f/b`), een
+kort F3–B3 (`band_f3b3`) en niet plakken aan FIP/BIP (de dimeerterm). Er is
+geen relatieve regel om te coderen.
+
+Praktisch kiest de zoeker **één F3 per F2-positie** vooraf — op de demo
+mediaan één uit 249 kandidaten. Dat kan omdat F3 maar van twee dingen afhangt
+die op dat moment bekend zijn: zijn eigen kwaliteit en het gat. De twee andere
+termen waar F3 in voorkomt (F3–B3 lengte en dimeren) zijn set-criteria en
+kunnen de keuze dus niet beïnvloeden. Dat is een bewuste beperking: omdat
+F3/B3 alleen de lag bepalen, is de winst van volledige concurrentie klein
+tegenover de rekentijd die het kost.
+
+Wat er wél fout was en nu gerepareerd is: die voorselectie woog het gat met een
+eigen regel (0,02 per nt boven 20 nt) terwijl de setscore er `band_gap_f`
+overheen legde. Twee regels voor hetzelfde gat. Op de demo koos dat bij **67 %
+van de F2-ankers een andere F3**, mediaan 0,50 strafpunt slechter gemeten op de
+band zelf. Nu telt het gat één keer, met de geijkte band.
+
+## Welke sets krijg je te zien?
+
+De beste, op volgorde van score — ook als ze allemaal in dezelfde regio
+liggen. `min_separation` staat op 0.
+
+Dat was eerder 40 nt: sets moesten minstens zo ver verschoven liggen om als
+eigen optie te tellen. Dat gaf spreiding over het target, maar het kon de
+beste regio uit de lijst duwen. Als een regio de beste is, mag hij de lijst
+vullen. Bijna-gelijke sets worden sowieso al weggedund door het raster in
+`design()` (`dedupe_grid`, 4 nt), dus je krijgt geen varianten die 1 nt
+verschoven zijn — maar je krijgt wel drie sets die 3 of 4 nt uit elkaar liggen
+als dat de beste drie zijn.
+
+Wil je juist spreiding, zet `min_separation` dan hoger.
+
 ## Loop-primers
 
 Een loop-primer moet passen in de ruimte tussen F2 en F1c. Bij het oude
@@ -661,6 +727,20 @@ Belangrijk voordat je oligo's bestelt:
   definitief oordeel hoort er een volwaardige tool overheen.
 - **Geen secundaire-structuurvoorspelling van het target** (bijvoorbeeld
   mfold/RNAfold op de loopregio's).
+- **Geen aparte straf op omgekeerde herhalingen in het amplicon.** Dat is
+  geprobeerd en afgewezen op de meting, niet op gevoel. Twee primers van
+  dezelfde streng op tegenoverliggende armen van zo'n herhaling zijn elkaars
+  omgekeerd complement en vormen dus een dimeer — dat leek een goede reden
+  om erop te straffen. Maar op het MalK-fragment bevat het amplicon van de
+  NEB-set die het nat wél deed óók een herhaling van 7 bp, en bovendien de
+  enige van 9 bp in het hele fragment; bij die set liggen F1c en F2 zelfs op
+  tegenoverliggende armen. Een herhaling van die lengte onderscheidt werkende
+  van niet-werkende sets dus niet. Het gevolg dat er wel toe doet — hoe sterk
+  de oligo's daardoor aan elkaar plakken — zit al in de dimeer- en
+  haarspeldtermen, op banden die op 41 gepubliceerde sets geijkt zijn. Een
+  aparte term zou datzelfde twee keer tellen en afgaan op sets die werken.
+  `validation/inverted_repeats.py` laat de herhalingen zien als je ze zelf
+  wilt bekijken.
 - **Geen Tm voor de FIP/BIP als geheel** — alleen voor de losse delen, zoals
   Primer Explorer dat ook doet.
 - **Niet nat gevalideerd.** Dit is een designhulpmiddel, geen garantie.
@@ -712,6 +792,8 @@ tests/test_design.py    controles op orientaties, coordinaten en PAM's
 validation/             toetsing aan 41 gepubliceerde primersets
 validation/calibrate.py       rekent de banden van de score opnieuw uit
 validation/score_published.py geeft de score aan gepubliceerde sets
+validation/inverted_repeats.py omgekeerde herhalingen (diagnostisch)
+validation/parity_check.py    vergelijkt Python en JavaScript
 docs/index.html         webversie (zelfde criteria, in de browser)
 docs/engine.js          JS-port van het algoritme
 docs/worker.js          draait het rekenwerk buiten de UI-thread

@@ -859,3 +859,50 @@ def test_cas12b_preset_zet_de_cas12a_repelregel_uit():
     # en het verschil is niet cosmetisch: het scheelt bruikbare plekken
     streng = replace(b, scaffold_is_repeat=True)
     assert len(cr.find_sites(SEQ, b)) >= len(cr.find_sites(SEQ, streng))
+
+
+def test_f3_wordt_met_dezelfde_gat_band_gekozen_als_de_score():
+    """F3/B3 worden voorgeselecteerd; dan moet dat met dezelfde regel gebeuren.
+
+    Per F2-positie overleeft er precies een F3. Die keuze gebeurde met een
+    losse regel (0,02 per nt boven 20) terwijl de setscore er band_gap_f
+    overheen legde: op de demo koos dat bij 67% van de ankers een andere F3.
+    Nu telt het gat een keer, met de geijkte band.
+    """
+    from lampcrispr.design import _candidates, _best_per_anchor, _outer_lookup
+    from lampcrispr.design import band_pen, _with_salt_windows
+    st = _with_salt_windows(LampSettings())
+    f3 = _best_per_anchor(
+        _candidates(SEQ, "F3", "+", st.len_f3, st.tm_outer, st),
+        lambda o: o.end, st.per_pos)
+    best = _outer_lookup(f3, range(0, len(SEQ) + 1), st.gap_f3_f2,
+                         forward=True, band=st.band_gap_f, gewicht=st.w_gap)
+    assert best
+    for anker, gekozen in list(best.items())[:200]:
+        gat = anker - gekozen.end
+        assert st.gap_f3_f2[0] <= gat <= st.gap_f3_f2[1], (anker, gat)
+        # de straf van de gekozen F3 is zijn eigen straf plus precies een
+        # keer de gat-band
+        eigen = [o for o in f3.get(gekozen.end, ())
+                 if o.start == gekozen.start and o.end == gekozen.end]
+        assert eigen, anker
+        verwacht = round(eigen[0].penalty
+                         + band_pen(gat, *st.band_gap_f, st.w_gap), 3)
+        assert gekozen.penalty == verwacht, (anker, gekozen.penalty, verwacht)
+
+
+def test_sets_mogen_in_dezelfde_regio_liggen():
+    """De beste regio mag de lijst vullen; spreiding is een knop, geen regel."""
+    from lampcrispr.design import diversify
+    st = LampSettings()
+    assert st.min_separation == 0
+    dichtbij = run(SEQ, st, cr.Settings(), top=5)
+    assert dichtbij
+    # met een afstandseis liggen ze gegarandeerd verder uit elkaar
+    ver = run(SEQ, replace(st, min_separation=120), cr.Settings(), top=5)
+    assert ver
+    starts = sorted(s.f2.start for s in ver)
+    for a, b in zip(starts, starts[1:]):
+        assert b - a >= 120, (a, b)
+    # en zonder eis staat de best scorende vooraan, wat er ook naast ligt
+    assert dichtbij[0].penalty <= ver[0].penalty
