@@ -47,7 +47,8 @@ for tn, pad in TARGETS.items():
                       "lb": s.lb.seq if s.lb else None,
                       "cr": len(s.crispr),
                       "dup": s.duplex.get("dimer_dg") if s.duplex else None,
-                      "last": s.duplex.get("dimer_last") if s.duplex else None}
+                      "last": s.duplex.get("dimer_last") if s.duplex else None,
+                      "terms": s.score_terms}
                      for s in sets]}
 json.dump(uit, open(sys.argv[2], "w"), indent=1, sort_keys=True)
 print(f"{len(uit)} gevallen weggeschreven")

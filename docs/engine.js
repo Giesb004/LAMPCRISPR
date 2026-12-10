@@ -822,27 +822,115 @@
     return out;
   }
 
-  /* Met minSeparation op 0 (de standaard) gebeurt er niets en krijg je gewoon
-   * de beste `limit` sets, ook als ze allemaal in dezelfde regio liggen: als
-   * een regio de beste is, mag hij de lijst vullen. Bijna-gelijke sets zijn
-   * dan al weggedund door dedupe_grid in design(). Hoger zetten geeft juist
-   * spreiding over het target. */
-  function diversify(sets, limit, minSeparation) {
-    minSeparation = minSeparation === undefined ? 0 : minSeparation;
-    var kept = [];
-    for (var i = 0; i < sets.length; i++) {
-      var dichtbij = false;
-      for (var k = 0; k < kept.length; k++) {
-        if (Math.abs(sets[i].f2.start - kept[k].f2.start) < minSeparation) {
-          dichtbij = true;
-          break;
-        }
-      }
-      if (dichtbij) continue;
-      kept.push(sets[i]);
-      if (kept.length >= limit) break;
+  var VENSTER_VAN = { outer: 'tm_outer', mid: 'tm_mid',
+                      inner: 'tm_inner', loop: 'tm_loop' };
+
+  function oligoTerms(o, rol, st) {
+    var venster = st[VENSTER_VAN[rol]];
+    var midIjk = (IJK_VENSTER[rol][0] + IJK_VENSTER[rol][1]) / 2;
+    var verschuif = (venster[0] + venster[1]) / 2 + (st.tm_opt_shift || 0) - midIjk;
+    var b = st['band_tm_' + rol];
+    var uit = {
+      Tm: bandPen(o.tm, b[0] + verschuif, b[1] + verschuif,
+                  b[2] + verschuif, b[3] + verschuif, st.w_tm),
+      lengte: bandOf(st['band_len_' + rol], o.end - o.start, st.w_len),
+      GC: bandOf(st.band_gc, o.gc, st.w_gc)
+    };
+    var sc = maxSelfComplement(o.seq, 5);
+    if (sc) uit.zelfcomplement = (sc - 4) * 0.8;
+    return uit;
+  }
+
+  /* Waar de LAMP-score van een set vandaan komt, term voor term. Opnieuw
+   * uitgerekend in plaats van onthouden, zodat de uitsplitsing niet uit de
+   * pas kan lopen met de zoeker; de som hoort gelijk te zijn aan s.penalty.
+   * LF en LB staan er bewust niet bij: hun kwaliteit telt niet mee in de
+   * score, alleen of ze er zijn. */
+  function scoreTerms(s, st) {
+    st = withSaltWindows(st);
+    var uit = {};
+    function tel(waar, hoeveel) {
+      if (hoeveel) uit[waar] = (uit[waar] || 0) + hoeveel;
     }
+    var paren = [[s.f3, 'outer'], [s.b3, 'outer'], [s.f2, 'mid'],
+                 [s.b2, 'mid'], [s.f1, 'inner'], [s.b1, 'inner']];
+    paren.forEach(function (pr) {
+      var t = oligoTerms(pr[0], pr[1], st);
+      Object.keys(t).forEach(function (k) { tel(k + ' van de primers', t[k]); });
+    });
+    tel('gat F3->F2 en B2->B3',
+        bandOf(st.band_gap_f, s.f2.start - s.f3.end, st.w_gap)
+        + bandOf(st.band_gap_b, s.b3.start - s.b2.end, st.w_gap));
+    tel('F2->F1c afstand',
+        bandOf(st.band_f2f1_f, s.f1.start - s.f2.start, st.w_f2f1)
+        + bandOf(st.band_f2f1_b, s.b2.end - s.b1.end, st.w_f2f1));
+    tel('ruimte voor de loop-primers',
+        bandOf(st.band_loop_room, s.f1.start - s.f2.end, st.w_loop_room)
+        + bandOf(st.band_loop_room, s.b2.start - s.b1.end, st.w_loop_room));
+    tel('amplicon F2-B2',
+        bandOf(st.band_amplicon, s.b2.end - s.f2.start, st.w_amplicon));
+    tel('F3-B3 lengte',
+        bandOf(st.band_f3b3, s.b3.end - s.f3.start, st.w_f3b3));
+    tel('core F1c-B1c', bandOf(st.band_core, s.core[1] - s.core[0], st.w_core));
+    var nLoops = (s.lf ? 1 : 0) + (s.lb ? 1 : 0);
+    if (nLoops < st.want_loops) {
+      tel('ontbrekende loop-primer', st.loop_penalty * (st.want_loops - nLoops));
+    }
+    var d = s.duplex;
+    if (d) {
+      tel('dimeren', bandOf(st.band_dimer, d.dimer_dg, st.w_dimer)
+          + bandOf(st.band_dimer_load, d.dimer_last || 0, st.w_dimer_load));
+      tel('haarspelden', bandOf(st.band_hairpin, d.hairpin_dg, st.w_hairpin));
+    }
+    var net = {};
+    Object.keys(uit).forEach(function (k) {
+      var v = rnd(uit[k], 3);
+      if (v) net[k] = v;
+    });
+    return net;
+  }
+
+  /* Kies `limit` sets die elk een eigen keuze zijn. minSeparation op 0 (de
+   * standaard) laat de beste regio de lijst vullen; `key` bepaalt wat een set
+   * tot een eigen keuze maakt - de pijplijn geeft daar het gekozen crRNA mee,
+   * want drie sets die 3 nt uit elkaar liggen en hetzelfde crRNA aanbieden
+   * zijn geen drie keuzes. Blijven er te weinig over, dan wordt aangevuld met
+   * de best scorende rest. */
+  function diversify(sets, limit, minSeparation, key) {
+    minSeparation = minSeparation === undefined ? 0 : minSeparation;
+    var kept = [], rest = [], gezien = new Set();
+    for (var i = 0; i < sets.length; i++) {
+      if (minSeparation) {
+        var dichtbij = false;
+        for (var k = 0; k < kept.length; k++) {
+          if (Math.abs(sets[i].f2.start - kept[k].f2.start) < minSeparation) {
+            dichtbij = true;
+            break;
+          }
+        }
+        if (dichtbij) continue;
+      }
+      if (key) {
+        var sl = key(sets[i]);
+        if (gezien.has(sl)) { rest.push(sets[i]); continue; }
+        gezien.add(sl);
+      }
+      kept.push(sets[i]);
+      if (kept.length >= limit) return kept;
+    }
+    for (var r = 0; r < rest.length && kept.length < limit; r++) {
+      kept.push(rest[r]);
+    }
+    kept.sort(function (a, b) { return a.penalty - b.penalty; });
     return kept;
+  }
+
+  /* Welk crRNA biedt deze set aan? Twee sets met hetzelfde zijn een keuze. */
+  var _geenTeller = 0;
+  function crrnaKey(s) {
+    var c = s.crispr_best;
+    if (!c) return 'geen:' + (++_geenTeller);
+    return c.start + ':' + c.end + ':' + c.strand;
   }
 
   // ======================================================================
@@ -1392,7 +1480,10 @@
     pool.sort(function (a, b) { return a.penalty - b.penalty; });
 
     // --- 4. Uitdunnen op plek, zodat elke getoonde set een eigen keuze is
-    return { sets: diversify(pool, top, lampSt.min_separation).slice(0, top),
+    // Uitdunnen op crRNA, niet op plek: de beste regio mag de lijst vullen,
+    // maar drie sets met hetzelfde crRNA zijn geen drie keuzes.
+    return { sets: diversify(pool, top, lampSt.min_separation,
+                             requireCrrna ? crrnaKey : null).slice(0, top),
              gehaald: gehaald };
   }
 
@@ -1452,6 +1543,7 @@
     saltShift: saltShift, PLACEMENTS: PLACEMENTS,
     dimerDg: dimerDg, hairpinDg: hairpinDg, checkDuplexes: checkDuplexes,
     duplexPenalty: duplexPenalty, bandPen: bandPen,
+    scoreTerms: scoreTerms, crrnaKey: crrnaKey,
     constrain: constrain,
     candidates: candidates, design: design, setOligos: setOligos,
     findSites: findSites, annotateForLampSet: annotateForLampSet,

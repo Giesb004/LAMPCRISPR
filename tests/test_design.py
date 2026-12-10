@@ -906,3 +906,42 @@ def test_sets_mogen_in_dezelfde_regio_liggen():
         assert b - a >= 120, (a, b)
     # en zonder eis staat de best scorende vooraan, wat er ook naast ligt
     assert dichtbij[0].penalty <= ver[0].penalty
+
+
+def test_score_uitsplitsing_telt_op_tot_de_score():
+    """De uitsplitsing moet exact de score zijn, anders legt hij iets anders uit.
+
+    Daarom rekent score_terms de score opnieuw uit in plaats van hem te
+    onthouden: zo kan de uitleg in de pagina niet uit de pas lopen met de
+    zoeker.
+    """
+    from lampcrispr.design import score_terms
+    from lampcrispr.pipeline import run_with_notes
+    for plaatsing in ("core", "loop-replace"):
+        sets, _ = run_with_notes(SEQ, LampSettings(), cr.Settings(), top=5,
+                                 placement=plaatsing)
+        assert sets, plaatsing
+        for s in sets:
+            t = score_terms(s, LampSettings())
+            assert abs(sum(t.values()) - s.penalty) < 0.002, (plaatsing, t,
+                                                              s.penalty)
+            assert s.score_terms == t, plaatsing
+
+
+def test_getoonde_sets_bieden_verschillende_crrnas():
+    """Drie sets met hetzelfde crRNA zijn geen drie keuzes.
+
+    Sinds min_separation op 0 staat mag de beste regio de lijst vullen. Zonder
+    extra regel leverde dat sets op die 3 of 4 nt uit elkaar lagen en allemaal
+    hetzelfde crRNA aanboden. Nu dunt de pijplijn uit op het gekozen crRNA.
+    """
+    from lampcrispr.pipeline import run_with_notes
+    for plaatsing in ("core", "loop-replace"):
+        sets, _ = run_with_notes(SEQ, LampSettings(), cr.Settings(), top=3,
+                                 placement=plaatsing)
+        assert len(sets) >= 2, plaatsing
+        keuzes = [(s.crispr_best.start, s.crispr_best.end, s.crispr_best.strand)
+                  for s in sets if s.crispr_best]
+        assert len(keuzes) == len(set(keuzes)), (plaatsing, keuzes)
+        # en de best scorende staat nog steeds vooraan
+        assert sets[0].penalty == min(s.penalty for s in sets), plaatsing

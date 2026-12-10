@@ -69,6 +69,15 @@ De banden komen uit een meting, niet uit een vuistregel.
 `validation/calibrate.py` rekent ze opnieuw uit en meldt het zodra de waarden
 in `Settings` ervan afwijken.
 
+**De score is uitgesplitst.** Per set laat `score_terms()` zien welke termen
+hem opmaken — in de webversie achter de (i) naast het getal, in het
+tekstrapport onder *waar de LAMP-score vandaan komt*, en in de JSON als
+`score_terms`. Die uitsplitsing wordt opnieuw uitgerekend in plaats van
+onthouden, zodat ze niet uit de pas kan lopen met de zoeker; een test bewaakt
+dat de som exact de score is. Op de demo bestaat de score van de tophit bij
+`core`-plaatsing voor 100 % uit één term: de core van 25 nt. Alle andere
+criteria vallen binnen de band.
+
 **Geen voorkeur voor het midden van een venster.** Een eerdere versie mikte
 per primer op het venstermidden met een straf van 1,0 per graad. Omdat de hele
 LAMP-bandbreedte 0,97 punt was, maakte dat een Tm-verschil van 0,1 °C
@@ -137,6 +146,41 @@ Lukt het met de standaardeisen niet (AT- of GC-rijk target), dan worden de
 eisen in stappen verruimd en wordt op stderr gemeld wát er is losgelaten.
 Uitschakelen met `--no-relax`.
 
+## Waarom F1c en B1c de hoogste Tm hebben
+
+Niet om ze later te laten binden — ze binden het target helemaal niet.
+
+In FIP (= F1c + F2) is alleen **F2** de primer: die hybridiseert met het
+template en wordt verlengd. **F1c is een 5'-staart** met dezelfde sense als de
+F1c-regio op het template, dus daar kán hij niet aan paren. Hij hangt er los
+bij tot er verderop een F1-sequentie gemaakt is waar hij wél mee kan paren —
+op dezelfde streng. Die intramoleculaire F1c:F1-duplex is de **steel van de
+dumbbell**, en die moet bij 65 °C dichtblijven, want het 3'-eind in die steel
+is wat de cyclische amplificatie start. Een steel die bij 65 °C openstaat
+geeft geen dumbbell en dus geen reactie.
+
+Vandaar de hoge Tm. Gemeten over de 41 gepubliceerde sets, in 1× Isothermal
+Amplification Buffer (60 mM mono, 8 mM Mg²⁺, 1,4 mM dNTP), elke primer op zijn
+eigen werkconcentratie:
+
+| | mediane Tm | t.o.v. 65 °C | boven 65 °C |
+|---|---|---|---|
+| F1c | 71,4 | **+6,4** | 41/41 |
+| B1c | 71,6 | **+6,6** | 41/41 |
+| F2 | 67,7 | +2,7 | 36/41 |
+| B2 | 67,8 | +2,8 | 34/41 |
+| LF / LB | 68,7 | +3,7 | — |
+| F3 | 64,5 | **−0,5** | — |
+| B3 | 64,7 | **−0,3** | — |
+
+**Alle 82** F1c/B1c-primers liggen boven de reactietemperatuur, zonder
+uitzondering. F3 en B3 liggen er precies op of net eronder.
+
+De gedachte "die moeten niet meteen binden" bestaat wel in LAMP, maar hij gaat
+over **F3/B3 tegenover FIP/BIP**: F3 mag pas verdringen als FIP al geprimed
+heeft. Dat wordt geregeld door de concentratie (0,2 tegen 1,6 µM, een factor 8)
+en ondersteund door die lagere Tm — zie hieronder.
+
 ## F3 en B3: wat ze doen, en wat dat voor het ontwerp betekent
 
 F3 en B3 zijn **verdringingsprimers**. Ze binden buiten F2/B2 en hun verlenging
@@ -201,7 +245,17 @@ vullen. Bijna-gelijke sets worden sowieso al weggedund door het raster in
 verschoven zijn — maar je krijgt wel drie sets die 3 of 4 nt uit elkaar liggen
 als dat de beste drie zijn.
 
-Wil je juist spreiding, zet `min_separation` dan hoger.
+Maar "de beste regio" mag geen drie keer dezelfde set worden. Zonder extra
+regel leverde dat precies dat op: drie sets die 3 of 4 nt uit elkaar lagen en
+**allemaal hetzelfde crRNA** aanboden — formeel drie keuzes, in de praktijk
+één. Daarom dunt de pijplijn uit op het gekozen crRNA: elke getoonde set biedt
+een ander crRNA dan de sets erboven. Zijn er te weinig verschillende, dan
+wordt aangevuld met de best scorende rest.
+
+Dat is geen rangschikking op crRNA — de volgorde blijft puur de LAMP-score.
+Het bepaalt alleen wat als een eigen keuze telt.
+
+Wil je juist spreiding over het target, zet `min_separation` dan hoger.
 
 ## Loop-primers
 

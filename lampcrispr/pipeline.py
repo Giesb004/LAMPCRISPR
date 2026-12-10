@@ -6,7 +6,7 @@ from dataclasses import replace
 
 from . import crispr as cr
 from .design import (LampSet, Settings as LampSettings, band_pen,
-                     design, diversify)
+                     crrna_key, design, diversify, score_terms)
 from .thermo import dimer_dg, hairpin_dg
 
 
@@ -248,5 +248,13 @@ def _run_once(seq: str, lamp_st: LampSettings, cr_st: cr.Settings, top: int,
         s.penalty = round(s.penalty + duplex_penalty(s.duplex, lamp_st), 3)
     pool.sort(key=lambda x: x.penalty)
 
-    # --- 4. Uitdunnen op plek, zodat elke getoonde set een eigen keuze is -
-    return diversify(pool, top, lamp_st.min_separation)[:top], gehaald
+    # --- 4. Uitdunnen, zodat elke getoonde set een eigen keuze is ---------
+    # Niet op plek maar op crRNA: de beste regio mag de lijst vullen, maar
+    # drie sets die hetzelfde crRNA aanbieden zijn geen drie keuzes.
+    uit = diversify(pool, top, lamp_st.min_separation,
+                    key=crrna_key if require_crrna else None)[:top]
+    # De uitsplitsing van de score, zodat het getal navolgbaar is in plaats
+    # van een orakel. Opnieuw uitgerekend, niet onthouden.
+    for s in uit:
+        s.score_terms = score_terms(s, lamp_st)
+    return uit, gehaald

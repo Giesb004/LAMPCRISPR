@@ -60,6 +60,14 @@ def set_to_text(s: LampSet, index: int = 1, seq_name: str = "target",
                  f"kcal/mol  ({d['hairpin_oligo']}){h}")
         L.append("  (mediaan van 41 gepubliceerde sets: dimeer -7,5 / "
                  "haarspeld -5,2 kcal/mol)")
+    termen = getattr(s, "score_terms", None)
+    if termen:
+        L.append("")
+        L.append("  -- waar de LAMP-score vandaan komt --")
+        for naam, waarde in sorted(termen.items(), key=lambda t: -t[1]):
+            L.append(f"  {waarde:6.2f}  {naam}")
+        L.append(f"  {s.penalty:6.2f}  TOTAAL  (0 = elk criterium binnen de "
+                 f"gepubliceerde praktijk; 41 gepubliceerde sets: mediaan 4,7)")
     L.append("")
     L.append(_map(s))
     L.append("")
@@ -134,5 +142,6 @@ def to_json(sets: list[LampSet], seq_name: str = "target") -> str:
             "crispr": [{**x.to_dict(), "start": x.start + 1}
                        for x in s.crispr[:10]],
             "duplex": getattr(s, "duplex", None) or {},
+            "score_terms": getattr(s, "score_terms", None) or {},
         })
     return json.dumps(out, indent=2)

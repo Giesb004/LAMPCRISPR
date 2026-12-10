@@ -576,6 +576,7 @@ class LampSet:
     crispr: list = field(default_factory=list)
     crispr_best: object | None = None
     duplex: dict = field(default_factory=dict)
+    score_terms: dict = field(default_factory=dict)
 
     # ---- afgeleide primers -------------------------------------------
     @property
@@ -687,25 +688,130 @@ def _dedupe_grid(sets: list[LampSet], bucket: int,
     return out
 
 
+_VENSTER_VAN = {"outer": "tm_outer", "mid": "tm_mid",
+                "inner": "tm_inner", "loop": "tm_loop"}
+
+
+def _oligo_terms(o: Oligo, rol: str, st: Settings) -> dict:
+    """De drie banden die de straf van een losse primer opmaken."""
+    venster = getattr(st, _VENSTER_VAN[rol])
+    mid_ijk = (_IJK_VENSTER[rol][0] + _IJK_VENSTER[rol][1]) / 2
+    verschuif = (venster[0] + venster[1]) / 2 + st.tm_opt_shift - mid_ijk
+    b_tm = getattr(st, "band_tm_" + rol)
+    uit = {
+        "Tm": band_pen(o.tm, b_tm[0] + verschuif, b_tm[1] + verschuif,
+                       b_tm[2] + verschuif, b_tm[3] + verschuif, st.w_tm),
+        "lengte": band_pen(o.end - o.start, *getattr(st, "band_len_" + rol),
+                           st.w_len),
+        "GC": band_pen(o.gc, *st.band_gc, st.w_gc),
+    }
+    sc = max_self_complement(o.seq, 5)
+    if sc:
+        uit["zelfcomplement"] = (sc - 4) * 0.8
+    return uit
+
+
+def score_terms(s: "LampSet", st: Settings) -> dict[str, float]:
+    """Waar de LAMP-score van een set vandaan komt, term voor term.
+
+    Dit rekent de score opnieuw uit in plaats van hem te onthouden, zodat de
+    uitsplitsing niet uit de pas kan lopen met de zoeker: de som hoort exact
+    gelijk te zijn aan `s.penalty`, en een test bewaakt dat.
+
+    LF en LB staan hier bewust niet bij. Hun Tm, lengte en GC tellen niet mee
+    in de setscore - alleen of ze er zijn (loop_penalty). Dat is een
+    beperking van de score, geen vergissing in deze uitsplitsing.
+    """
+    st = _with_salt_windows(st)
+    uit: dict[str, float] = {}
+
+    def tel(waar: str, hoeveel: float) -> None:
+        if hoeveel:
+            uit[waar] = round(uit.get(waar, 0.0) + hoeveel, 6)
+
+    for o, rol in ((s.f3, "outer"), (s.b3, "outer"),
+                   (s.f2, "mid"), (s.b2, "mid"),
+                   (s.f1, "inner"), (s.b1, "inner")):
+        for naam, waarde in _oligo_terms(o, rol, st).items():
+            tel(naam + " van de primers", waarde)
+
+    tel("gat F3->F2 en B2->B3",
+        band_pen(s.f2.start - s.f3.end, *st.band_gap_f, st.w_gap)
+        + band_pen(s.b3.start - s.b2.end, *st.band_gap_b, st.w_gap))
+    tel("F2->F1c afstand",
+        band_pen(s.f1.start - s.f2.start, *st.band_f2f1_f, st.w_f2f1)
+        + band_pen(s.b2.end - s.b1.end, *st.band_f2f1_b, st.w_f2f1))
+    tel("ruimte voor de loop-primers",
+        band_pen(s.f1.start - s.f2.end, *st.band_loop_room, st.w_loop_room)
+        + band_pen(s.b2.start - s.b1.end, *st.band_loop_room, st.w_loop_room))
+    tel("amplicon F2-B2",
+        band_pen(s.b2.end - s.f2.start, *st.band_amplicon, st.w_amplicon))
+    tel("F3-B3 lengte",
+        band_pen(s.b3.end - s.f3.start, *st.band_f3b3, st.w_f3b3))
+    tel("core F1c-B1c",
+        band_pen(s.core[1] - s.core[0], *st.band_core, st.w_core))
+
+    n_loops = (s.lf is not None) + (s.lb is not None)
+    if n_loops < st.want_loops:
+        tel("ontbrekende loop-primer",
+            st.loop_penalty * (st.want_loops - n_loops))
+
+    d = getattr(s, "duplex", None) or {}
+    if d:
+        tel("dimeren", band_pen(d["dimer_dg"], *st.band_dimer, st.w_dimer)
+            + band_pen(d.get("dimer_last", 0.0), *st.band_dimer_load,
+                       st.w_dimer_load))
+        tel("haarspelden",
+            band_pen(d["hairpin_dg"], *st.band_hairpin, st.w_hairpin))
+    return {k: round(v, 3) for k, v in uit.items() if round(v, 3)}
+
+
 def diversify(sets: list[LampSet], limit: int,
-              min_separation: int = 0) -> list[LampSet]:
-    """Houd per plek in de sequentie de best scorende set over.
+              min_separation: int = 0,
+              key=None) -> list[LampSet]:
+    """Kies `limit` sets die elk een eigen keuze zijn.
 
-    Met `min_separation` op 0 (de standaard) gebeurt er niets en krijg je
-    gewoon de beste `limit` sets, ook als ze allemaal in dezelfde regio
-    liggen. Dat is bewust: als een regio de beste is, mag hij de lijst vullen.
-    Bijna-gelijke sets zijn dan al weggedund door het raster in design()
-    (`dedupe_grid`), dus je krijgt geen varianten die 1 nt verschoven zijn.
+    Twee regels, in deze volgorde:
 
-    Zet je hem hoger, dan telt een set pas als eigen optie als hij minstens
-    zoveel nt verschoven ligt - handig als je juist spreiding over het target
-    wilt in plaats van de beste plek.
+    * `min_separation` - een set telt pas als eigen optie als hij minstens
+      zoveel nt verschoven ligt. Staat op 0: de beste regio mag de lijst
+      vullen, want als een regio de beste is wil je die zien en niet een
+      slechtere elders. Hoger zetten geeft juist spreiding over het target.
+    * `key` - wat een set tot een eigen keuze maakt. De pijplijn geeft hier
+      het gekozen crRNA mee. Zonder die regel leverde de beste regio drie
+      sets op die 3 of 4 nt uit elkaar lagen en allemaal hetzelfde crRNA
+      aanboden: formeel drie sets, in de praktijk een.
+
+    Blijven er zo te weinig over, dan wordt aangevuld met de best scorende
+    rest: liever drie sets waarvan twee op elkaar lijken dan maar een.
     """
     kept: list[LampSet] = []
+    rest: list[LampSet] = []
+    gezien: set = set()
     for s in sets:
-        if any(abs(s.f2.start - k.f2.start) < min_separation for k in kept):
+        if min_separation and any(abs(s.f2.start - k.f2.start) < min_separation
+                                  for k in kept):
             continue
+        if key is not None:
+            k = key(s)
+            if k in gezien:
+                rest.append(s)
+                continue
+            gezien.add(k)
+        kept.append(s)
+        if len(kept) >= limit:
+            return kept
+    for s in rest:
         kept.append(s)
         if len(kept) >= limit:
             break
+    kept.sort(key=lambda x: x.penalty)
     return kept
+
+
+def crrna_key(s: LampSet):
+    """Welk crRNA biedt deze set aan? Twee sets met hetzelfde zijn een keuze."""
+    c = getattr(s, "crispr_best", None)
+    if c is None:
+        return ("geen", id(s))
+    return (c.start, c.end, c.strand)

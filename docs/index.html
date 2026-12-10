@@ -789,7 +789,8 @@ details.cat > ul { margin: 0 0 8px; }
               <li><strong>De LAMP-reactie staat op 1.</strong> Eerst worden de beste LAMP-sets gezocht op puur LAMP-criteria. Daarna wordt per set gekeken waar een crRNA past. Sets zonder bruikbare plek vallen af, maar het crRNA bepaalt niet welke set beter is.</li>
               <li><strong>De score telt afwijkingen van de gepubliceerde praktijk.</strong> Elk criterium &mdash; Tm, lengte, GC, F2&rarr;F1c, de gaten naar F3/B3, de lusruimte, amplicon, F3&ndash;B3, core, dimeren, haarspelden &mdash; heeft een vrije band (p25&ndash;p75 van 41 gepubliceerde sets) waarbinnen het niets kost. Op de rand van de praktijk (p5/p95) kost het ongeveer een punt, daarbuiten meer. Een score van 0 betekent dus: elk criterium binnen de band. Ter vergelijking: de 41 gepubliceerde sets scoren zelf mediaan 4,7.</li>
               <li>Die banden komen uit een meting, niet uit een vuistregel. <span class="mono">validation/calibrate.py</span> rekent ze opnieuw uit en meldt het zodra de waarden in de code ervan afwijken.</li>
-              <li><strong>De beste regio mag de lijst vullen.</strong> Sets hoeven niet meer over het target gespreid te liggen; je krijgt gewoon de beste op volgorde van score. Bijna-gelijke sets zijn al weggedund, dus je krijgt geen varianten die 1 nt verschoven zijn &mdash; wel drie sets die een paar nt uit elkaar liggen als dat de beste drie zijn.</li>
+              <li><strong>De beste regio mag de lijst vullen.</strong> Sets hoeven niet meer over het target gespreid te liggen; je krijgt gewoon de beste op volgorde van score. Wel moet elke getoonde set een <em>ander crRNA</em> aanbieden dan de sets erboven: drie sets die 3 nt uit elkaar liggen en hetzelfde crRNA geven zijn formeel drie keuzes maar in de praktijk &eacute;&eacute;n. Dat bepaalt alleen wat als eigen keuze telt; de volgorde blijft puur de LAMP-score.</li>
+              <li><strong>Het getal is uitgesplitst.</strong> Achter de (i) naast de score staat per set welke termen hem opmaken. Die uitsplitsing wordt opnieuw uitgerekend in plaats van onthouden, dus de som is per definitie de getoonde score.</li>
               <li><strong>F3 en B3 worden per F2/B2-positie vooraf gekozen</strong> (op een testtarget mediaan &eacute;&eacute;n uit 249 kandidaten), op hun eigen kwaliteit en op het gat. Dat kan omdat ze alleen de aanloop van de reactie bepalen: ze verdringen de FIP/BIP-streng bij de start en doen daarna niets meer, vandaar ook hun achtmaal lagere concentratie. De klassieke regel &quot;F3 kouder dan F2&quot; is in 41 gepubliceerde sets zwak (mediaan &minus;0,9 &deg;C aan de F-kant, &minus;0,1 aan de B-kant) en is daarom niet apart ingebouwd; dat F3/B3 ruim onder F1c/B1c liggen zit al in de Tm-banden.</li>
             </ul>
             <p class="doetniet">Niet</p>
@@ -1259,6 +1260,40 @@ details.cat > ul { margin: 0 0 8px; }
 
   /* Een (i)-knop die hoort bij een .infotext met dit id. De gedeelde handler
      onderaan vangt de klik, ook voor knoppen die hier pas worden gemaakt. */
+  /* De opbouw van de LAMP-score. Niet onthouden maar opnieuw uitgerekend
+     door de engine, zodat deze tabel niet uit de pas kan lopen met de
+     zoeker; de som is per definitie gelijk aan de getoonde score. */
+  function scoreUitleg(s, id) {
+    var box = el('div', 'infotext');
+    box.id = id;
+    box.hidden = true;
+    var t = E.scoreTerms(s, state.lampSt || E.lampDefaults());
+    var namen = Object.keys(t).sort(function (a, b) { return t[b] - t[a]; });
+    var html = '<b>Wat is dit getal?</b> De optelsom van hoever deze set ' +
+      'buiten de gepubliceerde praktijk valt. Per criterium is er een gebied ' +
+      'waarbinnen het niets kost &mdash; de middelste helft van 41 ' +
+      'gepubliceerde sets. Daarbuiten loopt de straf op: precies 1 punt op de ' +
+      'uiterste rand (p5 of p95) van die sets, en daarna door. ' +
+      '<b>Lager is beter</b>, en 0 betekent: elk criterium binnen het ' +
+      'gebruikelijke bereik. Ter vergelijking scoren de 41 gepubliceerde ' +
+      'sets zelf mediaan 4,7. Het crRNA telt niet mee &mdash; dat bepaalt ' +
+      'alleen w&eacute;lke sets je te zien krijgt.';
+    if (!namen.length) {
+      html += '<br><br><b>Deze set:</b> geen enkele term draagt bij, dus elk ' +
+        'criterium valt binnen de gepubliceerde praktijk.';
+    } else {
+      html += '<br><br><b>Deze set, term voor term:</b><br>';
+      html += '<span class="mono">';
+      namen.forEach(function (n) {
+        html += (t[n]).toFixed(2).padStart(6, '\u00a0') + '&nbsp;&nbsp;' + n + '<br>';
+      });
+      html += (s.penalty).toFixed(2).padStart(6, '\u00a0') +
+        '&nbsp;&nbsp;<b>totaal</b></span>';
+    }
+    box.innerHTML = html;
+    return box;
+  }
+
   function infoKnop(doelId) {
     var b = el('button', 'infobtn', 'i');
     b.type = 'button';
@@ -1287,7 +1322,7 @@ details.cat > ul { margin: 0 0 8px; }
     left.appendChild(el('h2', null, 'Set ' + (idx + 1)));
     var stats = el('div', 'stats');
     stats.innerHTML =
-      '<span title="LAMP-score: hoeveel deze set afwijkt van de gepubliceerde praktijk. 0 = overal binnen de band. Het crRNA telt hier niet in mee.">LAMP-score <b>' + s.penalty.toFixed(2) + '</b></span>' +
+      '<span title="Optelsom van hoever deze set buiten de gepubliceerde praktijk valt. 0 = elk criterium binnen het gebruikelijke bereik; 1 punt = een criterium op de uiterste rand (p5 of p95) van 41 gepubliceerde sets. Die sets scoren zelf mediaan 4,7. Lager is beter. Klik op de i voor de opbouw.">LAMP-score <b>' + s.penalty.toFixed(2) + '</b></span>' +
       '<span>F3&ndash;B3 <b>' + (off(s.amplicon[0]) + 1) + '&ndash;' + off(s.amplicon[1]) + '</b> (' + (s.amplicon[1] - s.amplicon[0]) + ' bp)</span>' +
       '<span>F2&ndash;B2 <b>' + (s.b2.end - s.f2.start) + ' bp</b></span>' +
       // De literatuur meet F2->F1c van 5'-eind tot 5'-eind (norm 40-60 nt);
@@ -1298,6 +1333,10 @@ details.cat > ul { margin: 0 0 8px; }
       '<span title="F1c tot B1c; gepubliceerde sets: mediaan 8 nt, p95 28, maximaal 32">' +
       'core <b>' + (s.core[1] - s.core[0]) + ' bp</b>' + lett(s.core[1] - s.core[0], 0, 28) + '</span>';
     left.appendChild(stats);
+    // Waar dat getal vandaan komt: zonder uitsplitsing is het een orakel.
+    var uitlegId = 'score-' + idx;
+    stats.querySelector('span').appendChild(infoKnop(uitlegId));
+    left.appendChild(scoreUitleg(s, uitlegId));
     head.appendChild(left);
 
     if (best) {
