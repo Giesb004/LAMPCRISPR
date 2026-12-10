@@ -29,7 +29,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from lampcrispr.design import ROL_VAN, Settings, band_pen                # noqa: E402
-from lampcrispr.thermo import (dimer_dg, gc_percent, hairpin_dg, tm)     # noqa: E402
+from lampcrispr.thermo import (dimer_count, dimer_dg, gc_percent,      # noqa: E402
+                               hairpin_3p_dg, hairpin_count,
+                               hairpin_dg, tm)
 
 BUIS = ("F3", "B3", "FIP", "BIP", "LF", "LB")
 PRIMER = {"F3": "F3", "B3": "B3", "F2": "F2", "B2": "B2",
@@ -95,13 +97,25 @@ def score(p: dict, st: Settings) -> tuple[float, dict] | None:
 
     buis = {k: v for k, v in o.items() if k in BUIS and v}
     if len(buis) >= 4:
-        ds = [dimer_dg(buis[a], buis[b])[1]
-              for a, b in itertools.combinations_with_replacement(sorted(buis), 2)]
-        last = sum(d for d in ds if d <= -5.0) / len(ds)
+        T = st.dg_temp                      # alles bij de reactietemperatuur
+        paren = list(itertools.combinations_with_replacement(sorted(buis), 2))
+        ds = [dimer_dg(buis[a], buis[b], temp_c=T)[1] for a, b in paren]
+        last = sum(d for d in ds if d <= st.dimer_load_drempel) / len(ds)
+        n_dim = sum(dimer_count(buis[a], buis[b], st.structuur_drempel, temp_c=T)
+                    for a, b in paren)
+        n_hp = sum(hairpin_count(v, st.structuur_drempel, temp_c=T)
+                   for v in buis.values())
         term["dimeer"] = (band_pen(min(ds), *st.band_dimer, st.w_dimer)
-                          + band_pen(last, *st.band_dimer_load, st.w_dimer_load))
-        term["haarspeld"] = band_pen(min(hairpin_dg(v) for v in buis.values()),
-                                     *st.band_hairpin, st.w_hairpin)
+                          + band_pen(last, *st.band_dimer_load, st.w_dimer_load)
+                          + band_pen(n_dim, *st.band_dimer_count,
+                                     st.w_dimer_count))
+        term["haarspeld"] = (
+            band_pen(min(hairpin_dg(v, temp_c=T) for v in buis.values()),
+                     *st.band_hairpin, st.w_hairpin)
+            + band_pen(n_hp, *st.band_hairpin_count, st.w_hairpin_count))
+        term["3'-haarspeld"] = band_pen(
+            min(hairpin_3p_dg(v, temp_c=T) for v in buis.values()),
+            *st.band_hairpin_3p, st.w_hairpin_3p)
     return round(sum(term.values()), 3), term
 
 

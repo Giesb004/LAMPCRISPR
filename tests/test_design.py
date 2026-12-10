@@ -289,16 +289,18 @@ def test_duplexanalyse_wordt_gerapporteerd():
 def test_vijfprime_eis_geldt_voor_f1c_en_b1c():
     """Het 5'-eind van F1c/B1c vormt de lus, dus daar geldt een eigen drempel."""
     from lampcrispr.design import _candidates
-    from lampcrispr.thermo import dg_end
+    from lampcrispr.thermo import dg_end, dg_end_threshold
 
     st = LampSettings()
+    # de -4,0 van NEB/Eiken hoort bij 37 C en schuift mee met dg_temp
+    grens5 = dg_end_threshold(st.dg_end5_max, st.dg_end_len, st.dg_temp)
     for naam, streng in (("F1", "-"), ("B1", "+")):
         kand = _candidates(SEQ, naam, streng, st.len_f1, st.tm_inner, st)
         assert kand
         for o in kand:
             # over st.dg_end_len nt: NEB specificeert 6, niet 5
-            assert dg_end(o.seq, st.dg_end_len,
-                          three_prime=False) <= st.dg_end5_max, (
+            assert dg_end(o.seq, st.dg_end_len, three_prime=False,
+                          temp_c=st.dg_temp) <= grens5, (
                 f"{naam} met een te los 5'-eind kwam er toch door: {o.seq}")
 
     # de eis doet ook echt iets: zonder drempel komen er meer kandidaten door
@@ -309,8 +311,14 @@ def test_vijfprime_eis_geldt_voor_f1c_en_b1c():
 
     # en hij geldt niet voor de buitenprimers, waar het 3'-eind telt
     buiten = _candidates(SEQ, "F3", "+", st.len_f3, st.tm_outer, st)
-    assert any(dg_end(o.seq, st.dg_end_len, three_prime=False) > st.dg_end5_max
-               for o in buiten), "F3 zou niet aan de 5'-eis getoetst moeten zijn"
+    # Een drempel die vrijwel elk 5'-eind afkeurt laat F3-kandidaten staan:
+    # bewijs dat de eis daar niet geldt. (Rechtstreeks aantonen dat een F3 de
+    # 5'-eis niet haalt kan niet meer: bij 65 C ligt die drempel op ongeveer
+    # -0,9 en daar komt elk eind onder.)
+    hard = replace(st, dg_end5_max=99.0)
+    buiten_hard = _candidates(SEQ, "F3", "+", st.len_f3, st.tm_outer, hard)
+    assert len(buiten_hard) == len(buiten), \
+        "F3 zou niet aan de 5'-eis getoetst moeten zijn"
 
 
 def test_tm_vensters_schuiven_mee_met_het_zout():
@@ -644,30 +652,35 @@ def test_drieprime_eis_alleen_waar_het_eind_verlengd_wordt():
     """
     from lampcrispr.thermo import dg_end
     st = LampSettings()
-    assert st.dg_end_max == -4.0
+    from lampcrispr.thermo import dg_end_threshold
+    assert st.dg_end_max == -4.0          # opgegeven bij 37 C
+    grens = dg_end_threshold(st.dg_end_max, st.dg_end_len, st.dg_temp)
+    grens5 = dg_end_threshold(st.dg_end5_max, st.dg_end_len, st.dg_temp)
     for s in SETS:
         for o in s.oligos():
             if o.name in ("F1", "B1"):
-                assert dg_end(o.seq, st.dg_end_len,
-                              three_prime=False) <= st.dg_end5_max, \
+                assert dg_end(o.seq, st.dg_end_len, three_prime=False,
+                              temp_c=st.dg_temp) <= grens5, \
                     f"{o.name} 5'-eind"
             else:
-                assert o.dg3 <= st.dg_end_max, f"{o.name}: {o.dg3}"
+                assert o.dg3 <= grens, f"{o.name}: {o.dg3}"
 
 
 def test_f1c_met_zwak_drieprime_eind_mag_meedoen():
     """Een F1c-kandidaat wordt niet meer afgekeurd op zijn 3'-eind."""
     from lampcrispr.design import _candidates
-    from lampcrispr.thermo import dg_end
+    from lampcrispr.thermo import dg_end_threshold
     st = replace(LampSettings(), dg_end_max=-6.0)   # extreem streng 3'
+    grens = dg_end_threshold(st.dg_end_max, st.dg_end_len, st.dg_temp)
     f1 = _candidates(SEQ, "F1", "-", st.len_f1, st.tm_inner, st)
     f3 = _candidates(SEQ, "F3", "+", st.len_f3, st.tm_outer, st)
     assert f1, "F1c-kandidaten mogen niet op de 3'-drempel sneuvelen"
-    assert any(o.dg3 > -6.0 for o in f1), \
+    assert any(o.dg3 > grens for o in f1), \
         "er hoort minstens een F1c door te komen met een zwak 3'-eind"
-    # F3 wel: daar is het 3'-eind het eind dat verlengd wordt
+    # F3 wel: daar is het 3'-eind het eind dat verlengd wordt. o.dg3 is op twee
+    # decimalen afgerond, de drempel niet, dus een marge van 0,01.
     for o in f3:
-        assert o.dg3 <= -6.0, f"F3 {o.dg3} haalt de 3'-drempel niet"
+        assert o.dg3 <= grens + 0.01, f"F3 {o.dg3} haalt de 3'-drempel niet"
 
 
 def test_webversie_rekent_de_core_hetzelfde():
@@ -1095,3 +1108,67 @@ def test_crrna_in_de_core_kost_amplicon_lengte():
     from lampcrispr.pipeline import effective_core_min
     vloer = effective_core_min(cr.Settings())
     assert kern[0].core[1] - kern[0].core[0] >= vloer
+
+
+def test_dg_volgt_de_reactietemperatuur():
+    """Alle dG's horen bij de reactietemperatuur, niet bij 37 C.
+
+    Een LAMP-reactie draait op 65 C. Per gestapeld basenpaar scheelt dat
+    ongeveer 0,6 kcal/mol, dus een dimeer van zes stapelingen is bij 65 C zo'n
+    3,6 kcal/mol minder stabiel dan zijn dG37. NEB rekent hun secundaire
+    structuren ook bij 65 C (technical note 2025, figuur 10).
+    """
+    from lampcrispr.thermo import (dg_end, dg_end_threshold, dimer_dg,
+                                   hairpin_dg, nn_dg)
+    st = LampSettings()
+    assert st.dg_temp == 65.0
+    # bij 37 C de afgeronde literatuurwaarde, daarboven minder stabiel
+    assert nn_dg("AA", 37.0) == -1.00
+    assert nn_dg("AA", 65.0) > nn_dg("AA", 37.0)
+    probe = "CAAAGATGAACTTCCTGCCGGTCTTGCTGACGATTTGGCA"
+    assert hairpin_dg(probe, temp_c=65.0) > hairpin_dg(probe, temp_c=37.0)
+    assert dimer_dg(probe, probe, temp_c=65.0)[0] > dimer_dg(probe, probe)[0]
+    assert dg_end(probe, 6, temp_c=65.0) > dg_end(probe, 6)
+
+    # de -4,0 drempel van NEB/Eiken hoort bij 37 C en schuift mee
+    assert dg_end_threshold(-4.0, 6, 37.0) == -4.0
+    bij65 = dg_end_threshold(-4.0, 6, 65.0)
+    assert -1.2 < bij65 < -0.6, bij65
+    # de voorspelde verschuiving klopt met de gemeten praktijk (3,0 kcal/mol)
+    assert abs((bij65 - (-4.0)) - 3.1) < 0.2, bij65
+
+    # de sets dragen de temperatuur mee in hun rapport
+    sets = run(SEQ, st, cr.Settings(), top=2)
+    assert sets
+    for s in sets:
+        assert s.duplex["dg_temp"] == st.dg_temp
+
+
+def test_drieprime_haarspelden_en_aantallen_tellen_mee():
+    """NEB's twee bevindingen over secundaire structuren zitten in de score.
+
+    Figuur 8: een haarspeld midden in een primer is meestal onschuldig, maar
+    een die het 3'-eind vastzet kan verlengd worden en zichzelf
+    vermenigvuldigen. Figuur 10: wat een set met een oplopende basislijn
+    onderscheidt is niet de sterkste structuur maar het aantal structuren
+    onder -3 en -4 kcal/mol bij 65 C.
+    """
+    from lampcrispr.thermo import hairpin_3p_dg, hairpin_count, dimer_count
+    st = LampSettings()
+    # een haarspeld aan het 3'-eind is nooit sterker dan de sterkste haarspeld
+    probe = "GGGGCCCCAAAAAAAGGGGCCCC"
+    from lampcrispr.thermo import hairpin_dg
+    assert hairpin_3p_dg(probe, temp_c=65.0) >= hairpin_dg(probe, temp_c=65.0)
+    # tellen doet wat het zegt
+    assert hairpin_count(probe, -3.0, temp_c=65.0) >= 1
+    assert hairpin_count("AAAAAAAAAAAAAAAAAAAA", -3.0, temp_c=65.0) == 0
+    assert dimer_count(probe, probe, -3.0, temp_c=65.0) >= 1
+    # en de score noemt ze apart
+    sets = run(SEQ, st, cr.Settings(), top=3)
+    assert sets
+    for s in sets:
+        d = s.duplex
+        assert "hairpin_3p_dg" in d and "n_hairpins" in d and "n_dimers" in d
+        assert d["hairpin_3p_dg"] >= d["hairpin_dg"]
+    # het 3'-geval weegt zwaarder dan de gewone haarspeld
+    assert st.w_hairpin_3p > st.w_hairpin

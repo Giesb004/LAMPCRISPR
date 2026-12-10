@@ -154,6 +154,8 @@ def main(argv: list[str] | None = None) -> int:
         lamp_st.dnac_nM = args.dnac
 
     temp = args.reaction_temp if args.reaction_temp is not None else 65.0
+    # Alle dG's worden bij de reactietemperatuur gerekend, niet bij 37 C.
+    lamp_st.dg_temp = temp
     if args.enzyme:
         info = cr.ENZYMES[args.enzyme.lower()]
         tmax = info["temp_max"]

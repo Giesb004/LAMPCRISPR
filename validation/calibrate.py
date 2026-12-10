@@ -24,8 +24,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from lampcrispr.design import Settings                                # noqa: E402
-from lampcrispr.thermo import (dg_end, dimer_dg, gc_percent,          # noqa: E402
-                               hairpin_dg, tm)
+from lampcrispr.thermo import (dg_end, dimer_count, dimer_dg,        # noqa: E402
+                               gc_percent, hairpin_3p_dg,
+                               hairpin_count, hairpin_dg, tm)
 
 ROL = {"F3": "outer", "B3": "outer", "F2": "mid", "B2": "mid",
        "F1c": "inner", "B1c": "inner", "LF": "loop", "LB": "loop"}
@@ -106,12 +107,22 @@ def verzamel(pad: str) -> dict[str, list[float]]:
         buis = {k: v for k, v in (p.get("oligos") or {}).items()
                 if k in BUIS and v}
         if len(buis) >= 4:
-            ds = [dimer_dg(buis[a], buis[b])[1]
-                  for a, b in itertools.combinations_with_replacement(
-                      sorted(buis), 2)]
+            # alles bij de reactietemperatuur, niet bij 37 C
+            T = st.dg_temp
+            paren = list(itertools.combinations_with_replacement(sorted(buis), 2))
+            ds = [dimer_dg(buis[a], buis[b], temp_c=T)[1] for a, b in paren]
             voeg("dimer", min(ds))
-            voeg("dimer_load", sum(d for d in ds if d <= -5.0) / len(ds))
-            voeg("hairpin", min(hairpin_dg(v) for v in buis.values()))
+            voeg("dimer_load",
+                 sum(d for d in ds if d <= st.dimer_load_drempel) / len(ds))
+            voeg("hairpin", min(hairpin_dg(v, temp_c=T) for v in buis.values()))
+            voeg("hairpin_3p",
+                 min(hairpin_3p_dg(v, temp_c=T) for v in buis.values()))
+            voeg("hairpin_count",
+                 sum(hairpin_count(v, st.structuur_drempel, temp_c=T)
+                     for v in buis.values()))
+            voeg("dimer_count",
+                 sum(dimer_count(buis[a], buis[b], st.structuur_drempel,
+                                 temp_c=T) for a, b in paren))
     return uit
 
 
@@ -143,7 +154,10 @@ EENZIJDIG_OMHOOG = [("band_tm_gap_f", "tm_gap_f"),
 # Voor dimeren en haarspelden geldt: minder negatief is altijd goed, dus de
 # band loopt van de mediaan (p50) tot 0 en de rand ligt op p5.
 EENZIJDIG = [("band_dimer", "dimer"), ("band_dimer_load", "dimer_load"),
-             ("band_hairpin", "hairpin")]
+             ("band_hairpin", "hairpin"), ("band_hairpin_3p", "hairpin_3p")]
+# Tellingen: nul is het beste, de band loopt van 0 tot p75 met de rand op p95.
+TELLINGEN = [("band_hairpin_count", "hairpin_count"),
+             ("band_dimer_count", "dimer_count")]
 
 
 def main() -> int:
@@ -185,6 +199,12 @@ def main() -> int:
         v = data[reeks]
         regels.append((veld, (round(kwantiel(v, .25), 1), 99.0,
                               round(kwantiel(v, .05), 1), 99.0)))
+    for veld, reeks in TELLINGEN:
+        if reeks not in data:
+            continue
+        v = data[reeks]
+        regels.append((veld, (0.0, round(kwantiel(v, .75), 1),
+                              0.0, round(kwantiel(v, .95), 1))))
     for veld, reeks in EENZIJDIG:
         if reeks not in data:
             continue

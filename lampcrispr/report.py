@@ -53,13 +53,25 @@ def set_to_text(s: LampSet, index: int = 1, seq_name: str = "target",
         waarschuwing = ""
         if d.get("dimer_waarschuwing"):
             waarschuwing += "  ! ongebruikelijk sterk"
+        T = d.get("dg_temp", 37.0)
+        L.append(f"  -- secundaire structuren (dG bij {T:.0f} C) --")
         L.append(f"  sterkste dimeer aan een 3'-eind: {d['dimer_dg']:6.2f} "
                  f"kcal/mol  ({d['dimer_paar']}){waarschuwing}")
+        L.append(f"  dimeerlast per paar:             {d.get('dimer_last', 0):6.2f} "
+                 f"kcal/mol  (over {d.get('dimer_paren', 0)} paren)")
         h = "  ! ongebruikelijk sterk" if d.get("hairpin_waarschuwing") else ""
         L.append(f"  sterkste haarspeld:              {d['hairpin_dg']:6.2f} "
                  f"kcal/mol  ({d['hairpin_oligo']}){h}")
-        L.append("  (mediaan van 41 gepubliceerde sets: dimeer -7,5 / "
-                 "haarspeld -5,2 kcal/mol)")
+        if d.get("hairpin_3p_dg"):
+            L.append(f"  daarvan aan een 3'-eind:         "
+                     f"{d['hairpin_3p_dg']:6.2f} kcal/mol  "
+                     f"({d['hairpin_3p_oligo']})  <- kan verlengd worden")
+        L.append(f"  structuren onder -3 kcal/mol:    "
+                 f"{d.get('n_hairpins', 0)} haarspelden, "
+                 f"{d.get('n_dimers', 0)} dimeeruitlijningen")
+        L.append("  (41 gepubliceerde sets bij 65 C, mediaan: dimeer -4,5 / "
+                 "haarspeld -3,1 / 3'-haarspeld -2,3 /")
+        L.append("   1 haarspeld en 10 dimeeruitlijningen onder -3)")
     termen = getattr(s, "score_terms", None)
     if termen:
         L.append("")

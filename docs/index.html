@@ -838,6 +838,9 @@ details.cat > ul { margin: 0 0 8px; }
             <ul>
               <li>&Delta;G37 van de best passende uitlijning, met dezelfde nearest-neighbour stapelingsenergie&euml;n als de Tm. Dimeren waar een 3'-eind in zit worden apart gerapporteerd, want die kunnen verlengd worden.</li>
               <li>Ze worden berekend over de 400 best scorende kandidaten en tellen daar mee in de LAMP-score. Eerder gebeurde dat pas over de handvol sets die overbleven, waardoor een set met een sterke dimeer alsnog bovenaan kon eindigen.</li>
+              <li><strong>Bij 65 &deg;C, niet bij 37.</strong> De gangbare &Delta;G-getallen &mdash; die van NEB, van IDT, en die van ons tot voor kort &mdash; horen bij 37 &deg;C, terwijl de reactie op 65 draait. Per gestapeld basenpaar scheelt dat ~0,6 kcal/mol, dus een dimeer van zes stapelingen is bij 65 &deg;C zo'n 3,6 kcal/mol minder stabiel dan zijn &Delta;G<sub>37</sub>. Alles volgt nu de reactietemperatuur-knop, inclusief de &minus;4,0-drempel van Primer Explorer en NEB: die hoort bij 37 &deg;C en komt bij 65 &deg;C neer op ongeveer &minus;0,9.</li>
+              <li><strong>Een haarspeld aan het 3'-eind weegt zwaarder.</strong> NEB: midden in een primer is hij meestal onschuldig, maar een die het 3'-eind vastzet kan door de polymerase verlengd worden en zichzelf vermenigvuldigen. Die variant weegt drie keer zo zwaar als de sterkste haarspeld in het algemeen.</li>
+              <li><strong>Het aantal structuren telt mee.</strong> NEB zag dat een set met een oplopende basislijn niet &eacute;&eacute;n opvallende structuur had maar er m&eacute;&eacute;r onder &minus;3 en &minus;4 kcal/mol. Haarspelden en dimeeruitlijningen onder &minus;3 worden daarom geteld; gepubliceerde sets zitten op mediaan 1 respectievelijk 10.</li>
             </ul>
             <p class="doetniet">Niet</p>
             <ul>
@@ -983,6 +986,10 @@ details.cat > ul { margin: 0 0 8px; }
        venster, dan verschuift het midden; dit zet het optimum terug op de
        waarde die bij 65 C hoort. */
     st.tm_opt_shift = E.windowsForTemp(reactionTemp()).tm_opt_shift;
+    /* Alle dG's (dimeren, haarspelden, eindstabiliteit) worden bij de
+       reactietemperatuur gerekend, niet bij 37 C: dat scheelt ~0,6 kcal/mol
+       per gestapeld basenpaar. */
+    st.dg_temp = reactionTemp();
     st.cal_na_mM = st.na_mM;
     st.cal_mg_mM = st.mg_mM;
     st.cal_dntp_mM = st.dntp_mM;

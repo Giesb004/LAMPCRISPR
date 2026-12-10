@@ -898,36 +898,61 @@ representatieve steekproef van alle LAMP-assays.
 ## Dimeren en haarspelden
 
 De oligo's die je bestelt kunnen aan elkaar of aan zichzelf plakken. Dat wordt
-berekend als vrije energie met dezelfde nearest-neighbour parameters als de
-Tm, niet door basen te tellen: vier GC-paren (−15,5 kcal/mol) zijn ruim twee
-keer zo stabiel als vier AT-paren (−5,3). Gerekend wordt met de echte oligo's,
-dus FIP en BIP als geheel, want dat is wat er in de buis zit.
+berekend als vrije energie met dezelfde nearest-neighbour parameters als de Tm,
+niet door basen te tellen: vier GC-paren zijn ruim twee keer zo stabiel als
+vier AT-paren. Gerekend wordt met de echte oligo's, dus FIP en BIP als geheel,
+want dat is wat er in de buis zit.
 
-Gemeten over de 41 gepubliceerde, werkende sets:
+### Bij 65 °C, niet bij 37
 
-| | p10 | mediaan | p90 |
-|---|---|---|---|
-| sterkste dimeer aan een 3'-eind | −9,6 | **−7,5** | −6,4 |
-| sterkste haarspeld | −7,3 | **−5,2** | −4,6 |
+Dit is een correctie die laat op het laatst kwam en veel verandert. De
+gangbare ΔG-getallen — die van ons, van NEB's drempels, van IDT — horen bij
+**37 °C**. Een LAMP-reactie draait op **65 °C**. Per gestapeld basenpaar
+scheelt dat ongeveer 0,6 kcal/mol, dus een dimeer van zes stapelingen is bij
+65 °C zo'n 3,6 kcal/mol minder stabiel dan zijn ΔG₃₇ suggereert. NEB rekent
+hun secundaire structuren dan ook bij 65 °C.
 
-Dat getal van −7,5 is belangrijk. De gangbare vuistregel om 3'-dimeren onder
-−5 of −6 kcal/mol af te keuren zou **90 % van de aantoonbaar werkende sets
-wegggooien**. Daarom keurt dit programma er niets op af. Wat het wel doet:
+Alles wat met ΔG te maken heeft volgt nu de **reactietemperatuur-knop**:
+dimeren, haarspelden en de eindstabiliteit. Over 41 gepubliceerde sets bij
+65 °C:
 
-- de waarden bij elke set melden, met het mediaanniveau erbij als ijkpunt;
-- ze als volwaardige term in de **LAMP-score** meewegen, met een band van de
-  mediaan (−7,5) tot p5 (−11,4), zodat schonere sets bovenaan komen;
-- naast die ene sterkste ook de **dimeerlast over alle paren** meewegen
-  (gepubliceerd: mediaan −2,2, p5 −3,6 kcal/mol per paar). Eén getal zegt te
-  weinig: een set kan één opvallende dimeer hebben en verder schoon zijn, of
-  overal een beetje plakken;
-- een melding "ongebruikelijk sterk" bij −12 (dimeer) of −7 (haarspeld), de
-  p90 van de gepubliceerde praktijk.
+| | p5 | p25 | mediaan | p75 |
+|---|---|---|---|---|
+| sterkste 3'-dimeer | −7,4 | −5,3 | **−4,5** | −4,0 |
+| dimeerlast per paar | −3,0 | −2,8 | **−2,4** | −2,1 |
+| sterkste haarspeld | −5,0 | −3,8 | **−3,1** | −2,8 |
+| sterkste 3'-haarspeld | −3,0 | −2,5 | **−2,3** | −2,1 |
+| haarspelden onder −3 | 0 | 0 | **1** | 2 |
+| dimeeruitlijningen onder −3 | 3 | 6 | **10** | 16 |
 
-Dit gebeurt over de 400 best scorende kandidaten (`duplex_pool`), omdat het
-ongeveer 5 ms per set kost. Eerder gebeurde het pas over de handvol sets die
-na alle andere stappen overbleven — waardoor een set met een sterke dimeer
-alsnog bovenaan kon eindigen zonder dat het meewoog in de keuze.
+**De drempel van −4,0 schuift mee.** Primer Explorer en NEB geven die op bij
+37 °C; bij 65 °C is hetzelfde eind ongeveer 3,1 kcal/mol minder stabiel, dus
+daar luidt dezelfde eis ongeveer −0,9. Zonder die correctie zou de drempel bij
+65 °C de helft van de gepubliceerde primers afkeuren — hun 3'-einden hebben
+daar mediaan −4,0. De voorspelling klopt met de meting: over 220 gepubliceerde
+primers verschuift het 3'-eind van mediaan −7,0 bij 37 °C naar −4,0 bij 65 °C,
+een verschuiving van 3,0 tegen de 3,1 die de formule geeft.
+
+### Wáár de structuur zit telt mee, en hoeveel het er zijn
+
+Twee bevindingen uit NEB's technical note, allebei nu in de score:
+
+- **Een haarspeld aan het 3'-eind is het gevaarlijke type** (hun figuur 8). Een
+  haarspeld midden in een primer is meestal onschuldig; een die het 3'-eind
+  vastzet kan door de polymerase verlengd worden en zichzelf vermenigvuldigen.
+  Ook een stam die één of twee basen van het eind afligt kan dat nog. Die
+  variant weegt daarom drie keer zo zwaar als de sterkste haarspeld in het
+  algemeen (0,75 tegen 0,25).
+- **Het aantal structuren telt, niet alleen de sterkste** (hun figuur 10). De
+  primerset met een oplopende basislijn had niet één opvallende structuur maar
+  méér structuren onder −3 en −4 kcal/mol dan de set die normaal amplificeerde.
+  Wij tellen ze nu allebei: haarspelden en dimeeruitlijningen onder −3 kcal/mol
+  bij 65 °C.
+
+Wat dit programma níét doet is erop afkeuren. De mediaan van 41 gepubliceerde,
+werkende sets zit al op −4,5 kcal/mol voor de sterkste 3'-dimeer; wie daarop
+afkeurt gooit werkende sets weg. Alles weegt mee in de score, over de 400 best
+scorende kandidaten (`duplex_pool`).
 
 ## Hoeveel sets zijn er echt?
 

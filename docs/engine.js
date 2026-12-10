@@ -146,13 +146,36 @@
     return val;
   }
 
-  function dgEnd(seq, n, threePrime) {
+  var DG_REF_C = 37.0;
+  var NN_DS_GEM = (function () {
+    var som = 0, n = 0;
+    for (var k in NN) { som += NN[k][1]; n++; }
+    return som / n;
+  })();
+
+  /* Stapelingsenergie bij `tempC`: dG(T) = dH - T*dS. Bij precies 37 C de
+   * afgeronde literatuurwaarde uit NN_DG, zodat oude getallen reproduceerbaar
+   * blijven. Een LAMP-reactie draait op 65 C, en dat scheelt ~0,6 kcal/mol
+   * per gestapeld paar. */
+  function nnDg(pair, tempC) {
+    if (tempC === undefined || tempC === DG_REF_C) return NN_DG[pair] || 0;
+    var e = NN[pair];
+    if (!e) return 0;
+    return e[0] - (tempC + 273.15) * e[1] / 1000.0;
+  }
+
+  /* De -4,0 van NEB en Eiken hoort bij 37 C; schuif hem mee. */
+  function dgEndThreshold(ref, n, tempC) {
+    if (tempC === undefined || tempC === DG_REF_C) return ref;
+    return ref - (tempC - DG_REF_C) * (n - 1) * NN_DS_GEM / 1000.0;
+  }
+
+  function dgEnd(seq, n, threePrime, tempC) {
     n = n === undefined ? 5 : n;
     var sub = threePrime === false ? seq.slice(0, n) : seq.slice(-n);
     var total = 0;
     for (var i = 0; i < sub.length - 1; i++) {
-      var v = NN_DG[sub.substr(i, 2)];
-      total += (v === undefined ? 0 : v);
+      total += nnDg(sub.substr(i, 2), tempC);
     }
     return total;
   }
@@ -216,13 +239,12 @@
    * keer zo stabiel als vier AT-paren. */
   var PAAR = { AT: 1, TA: 1, GC: 1, CG: 1 };
 
-  function stackDg(a, b) {
+  function stackDg(a, b, tempC) {
     var beste = 0, huidig = 0, vorigPaar = false;
     for (var i = 0; i < a.length; i++) {
       if (PAAR[a.charAt(i) + b.charAt(i)]) {
         if (vorigPaar) {
-          var v = NN_DG[a.charAt(i - 1) + a.charAt(i)];
-          huidig += (v === undefined ? 0 : v);
+          huidig += nnDg(a.charAt(i - 1) + a.charAt(i), tempC);
           if (huidig < beste) beste = huidig;
         } else {
           huidig = 0;
@@ -237,7 +259,7 @@
   }
 
   /* Sterkste dimeer tussen a en b: [algemeen, met een 3'-eind erbij]. */
-  function dimerDg(a, b, threePrimeWindow) {
+  function dimerDg(a, b, threePrimeWindow, tempC) {
     threePrimeWindow = threePrimeWindow === undefined ? 5 : threePrimeWindow;
     a = a.toUpperCase();
     var bRev = b.toUpperCase().split('').reverse().join('');
@@ -257,7 +279,7 @@
         }
       }
       if (aantal < 2) continue;
-      var dg = stackDg(sa, sb);
+      var dg = stackDg(sa, sb, tempC);
       if (dg < beste) beste = dg;
       if (raakt && dg < beste3p) beste3p = dg;
     }
@@ -265,7 +287,7 @@
   }
 
   /* Sterkste haarspeld in een oligo. */
-  function hairpinDg(seq, minLus) {
+  function hairpinDg(seq, minLus, tempC) {
     minLus = minLus === undefined ? 3 : minLus;
     seq = seq.toUpperCase();
     var beste = 0, n = seq.length;
@@ -275,8 +297,7 @@
         while (i - k >= 0 && j + k < n &&
                PAAR[seq.charAt(i - k) + seq.charAt(j + k)]) {
           if (k > 0) {
-            var val = NN_DG[seq.charAt(i - k) + seq.charAt(i - k + 1)];
-            dg += (val === undefined ? 0 : val);
+            dg += nnDg(seq.charAt(i - k) + seq.charAt(i - k + 1), tempC);
             if (dg < beste) beste = dg;
           }
           k++;
@@ -284,6 +305,69 @@
       }
     }
     return rnd(beste, 2);
+  }
+
+  /* Sterkste haarspeld waarvan de stam het 3'-eind betrekt. NEB (figuur 8):
+   * een haarspeld midden in een primer is meestal onschuldig, maar een die
+   * het 3'-eind vastzet kan verlengd worden en zichzelf vermenigvuldigen. */
+  function hairpin3pDg(seq, minLus, tempC, window) {
+    minLus = minLus === undefined ? 3 : minLus;
+    window = window === undefined ? 3 : window;
+    seq = seq.toUpperCase();
+    var beste = 0, n = seq.length;
+    for (var i = 0; i < n; i++) {
+      for (var j = i + minLus + 1; j < n; j++) {
+        var dg = 0, k = 0;
+        while (i - k >= 0 && j + k < n &&
+               PAAR[seq.charAt(i - k) + seq.charAt(j + k)]) {
+          if (k > 0) {
+            dg += nnDg(seq.charAt(i - k) + seq.charAt(i - k + 1), tempC);
+            if (dg < beste && (j + k) >= n - window) beste = dg;
+          }
+          k++;
+        }
+      }
+    }
+    return rnd(beste, 2);
+  }
+
+  /* Aantal haarspelden met een stam onder `drempel`. NEB (figuur 10): wat een
+   * slechte set onderscheidt is niet de sterkste structuur maar het aantal. */
+  function hairpinCount(seq, drempel, minLus, tempC) {
+    minLus = minLus === undefined ? 3 : minLus;
+    seq = seq.toUpperCase();
+    var n = seq.length, aantal = 0;
+    for (var i = 0; i < n; i++) {
+      for (var j = i + minLus + 1; j < n; j++) {
+        var dg = 0, k = 0;
+        while (i - k >= 0 && j + k < n &&
+               PAAR[seq.charAt(i - k) + seq.charAt(j + k)]) {
+          if (k > 0) {
+            dg += nnDg(seq.charAt(i - k) + seq.charAt(i - k + 1), tempC);
+            if (dg <= drempel) { aantal++; break; }
+          }
+          k++;
+        }
+      }
+    }
+    return aantal;
+  }
+
+  /* Aantal uitlijningen tussen a en b met een dG onder `drempel`. */
+  function dimerCount(a, b, drempel, tempC) {
+    a = a.toUpperCase();
+    var bRev = b.toUpperCase().split('').reverse().join('');
+    var aantal = 0;
+    for (var v = -(bRev.length - 1); v < a.length; v++) {
+      var sa = '', sb = '', n = 0;
+      for (var i = 0; i < a.length; i++) {
+        var j = i - v;
+        if (j >= 0 && j < bRev.length) { sa += a.charAt(i); sb += bRev.charAt(j); n++; }
+      }
+      if (n < 2) continue;
+      if (stackDg(sa, sb, tempC) <= drempel) aantal++;
+    }
+    return aantal;
   }
 
   // ======================================================================
@@ -320,6 +404,11 @@
        * gepubliceerde primers met een vrij 3'-eind faalt er precies een, en op
        * een willekeurig target verdwijnt 3-6% van de kandidaten zonder dat er
        * een set wegvalt. */
+      /* Alle dG's worden bij deze temperatuur gerekend; een LAMP-reactie
+       * draait op 65 C, niet op 37. Volgt de reactietemperatuur. */
+      dg_temp: 65.0,
+      /* Drempel bij 37 C zoals NEB en Eiken hem opgeven; schuift mee met
+       * dg_temp (zie dgEndThreshold). */
       dg_end_max: -4.0,
       /* NEB rekent dit over de laatste 6 nt, niet 5. */
       dg_end_len: 6,
@@ -393,9 +482,20 @@
       band_amplicon: [120.0, 160.0, 110.0, 176.0], w_amplicon: 1.0,
       band_f3b3: [194.0, 216.0, 187.0, 235.0], w_f3b3: 0.5,
       band_core: [0.0, 12.0, 0.0, 28.0], w_core: 1.0,
-      band_dimer: [-7.5, 0.0, -11.4, 0.0], w_dimer: 0.75,
-      band_dimer_load: [-2.2, 0.0, -3.6, 0.0], w_dimer_load: 0.75,
-      band_hairpin: [-5.2, 0.0, -7.8, 0.0], w_hairpin: 0.5,
+      /* Alles hieronder bij dg_temp (65 C), niet bij 37. Zie nnDg. */
+      band_dimer: [-4.5, 0.0, -7.4, 0.0], w_dimer: 0.75,
+      dimer_load_drempel: -2.0,
+      band_dimer_load: [-2.4, 0.0, -3.0, 0.0], w_dimer_load: 0.75,
+      band_hairpin: [-3.1, 0.0, -5.0, 0.0], w_hairpin: 0.25,
+      /* Een haarspeld die het 3'-eind vastzet kan verlengd worden en zichzelf
+       * vermenigvuldigen (NEB figuur 8); die weegt zwaarder dan de sterkste
+       * haarspeld in het algemeen. */
+      band_hairpin_3p: [-2.3, 0.0, -3.0, 0.0], w_hairpin_3p: 0.75,
+      /* NEB figuur 10: het AANTAL structuren onder -3 kcal/mol bij 65 C
+       * onderscheidt een set met een oplopende basislijn van een goede. */
+      structuur_drempel: -3.0,
+      band_hairpin_count: [0.0, 2.0, 0.0, 4.0], w_hairpin_count: 0.5,
+      band_dimer_count: [0.0, 16.0, 0.0, 22.0], w_dimer_count: 0.5,
       /* De core is de regio tussen F1c en B1c: het enkelstrengs stuk tussen
        * de twee haarspelden, NIET de steel (dat is de F1c:F1-duplex, dus de
        * F1c-primer zelf). Geen studie meet de F1c-B1c afstand tegen
@@ -548,14 +648,16 @@
         if (maxHomopolymer(primer) > st.max_homopolymer) continue;
         var t = tmOfRole(st, primer, rol);
         if (!(tmLo <= t && t <= tmHi)) continue;
-        var dg3 = dgEnd(primer, st.dg_end_len, true);
+        var dg3 = dgEnd(primer, st.dg_end_len, true, st.dg_temp);
         /* De 3'-eis geldt alleen waar het 3'-eind ook echt verlengd wordt:
          * F3/B3, F2/B2 en LF/LB. Bij F1c/B1c ligt dat eind in FIP/BIP midden
          * in het molecuul; daar telt juist het 5'-eind, dat de lus vormt.
          * Zo doet Primer Explorer het ook. */
         if (name === 'F1' || name === 'B1') {
-          if (dgEnd(primer, st.dg_end_len, false) > st.dg_end5_max) continue;
-        } else if (dg3 > st.dg_end_max) continue;
+          if (dgEnd(primer, st.dg_end_len, false, st.dg_temp)
+              > dgEndThreshold(st.dg_end5_max, st.dg_end_len, st.dg_temp)) continue;
+        } else if (dg3 > dgEndThreshold(st.dg_end_max, st.dg_end_len,
+                                        st.dg_temp)) continue;
         var pen = bandPen(t, bTm[0] + verschuif, bTm[1] + verschuif,
                           bTm[2] + verschuif, bTm[3] + verschuif, st.w_tm);
         pen += bandOf(bLen, length, st.w_len);
@@ -930,7 +1032,9 @@
     st = withSaltWindows(st);
     var uit = {};
     function tel(waar, hoeveel) {
-      if (hoeveel) uit[waar] = (uit[waar] || 0) + hoeveel;
+      // zelfde afronding per optelling als de Python-kant, anders loopt de
+      // uitsplitsing op de derde decimaal uiteen
+      if (hoeveel) uit[waar] = rnd((uit[waar] || 0) + hoeveel, 6);
     }
     var paren = [[s.f3, 'outer'], [s.b3, 'outer'], [s.f2, 'mid'],
                  [s.b2, 'mid'], [s.f1, 'inner'], [s.b1, 'inner']];
@@ -969,8 +1073,12 @@
     var d = s.duplex;
     if (d) {
       tel('dimeren', bandOf(st.band_dimer, d.dimer_dg, st.w_dimer)
-          + bandOf(st.band_dimer_load, d.dimer_last || 0, st.w_dimer_load));
-      tel('haarspelden', bandOf(st.band_hairpin, d.hairpin_dg, st.w_hairpin));
+          + bandOf(st.band_dimer_load, d.dimer_last || 0, st.w_dimer_load)
+          + bandOf(st.band_dimer_count, d.n_dimers || 0, st.w_dimer_count));
+      tel('haarspelden', bandOf(st.band_hairpin, d.hairpin_dg, st.w_hairpin)
+          + bandOf(st.band_hairpin_count, d.n_hairpins || 0, st.w_hairpin_count));
+      tel("haarspeld aan een 3'-eind",
+          bandOf(st.band_hairpin_3p, d.hairpin_3p_dg || 0, st.w_hairpin_3p));
     }
     var net = {};
     Object.keys(uit).forEach(function (k) {
@@ -1484,19 +1592,25 @@
     if (s.lf) buis.LF = s.lf.seq;
     if (s.lb) buis.LB = s.lb.seq;
     var namen = Object.keys(buis);
-    var ergste3p = 0, paar3p = '', last = 0, nParen = 0;
+    var T = st.dg_temp;
+    var ergste3p = 0, paar3p = '', last = 0, nParen = 0, nDimeren = 0;
     for (var i = 0; i < namen.length; i++) {
       for (var j = i; j < namen.length; j++) {
-        var p3 = dimerDg(buis[namen[i]], buis[namen[j]])[1];
+        var p3 = dimerDg(buis[namen[i]], buis[namen[j]], undefined, T)[1];
         nParen++;
-        if (p3 <= -5.0) last += p3;
+        if (p3 <= st.dimer_load_drempel) last += p3;
+        nDimeren += dimerCount(buis[namen[i]], buis[namen[j]],
+                               st.structuur_drempel, T);
         if (p3 < ergste3p) { ergste3p = p3; paar3p = namen[i] + '+' + namen[j]; }
       }
     }
-    var ergsteHp = 0, hpNaam = '';
+    var ergsteHp = 0, hpNaam = '', ergsteHp3 = 0, hp3Naam = '', nHaar = 0;
     for (var k = 0; k < namen.length; k++) {
-      var h = hairpinDg(buis[namen[k]]);
+      var h = hairpinDg(buis[namen[k]], undefined, T);
       if (h < ergsteHp) { ergsteHp = h; hpNaam = namen[k]; }
+      var h3 = hairpin3pDg(buis[namen[k]], undefined, T);
+      if (h3 < ergsteHp3) { ergsteHp3 = h3; hp3Naam = namen[k]; }
+      nHaar += hairpinCount(buis[namen[k]], st.structuur_drempel, undefined, T);
     }
     return {
       dimer_dg: rnd(ergste3p, 2), dimer_paar: paar3p,
@@ -1506,6 +1620,8 @@
       dimer_last: nParen ? rnd(last / nParen, 2) : 0.0,
       dimer_paren: nParen,
       hairpin_dg: rnd(ergsteHp, 2), hairpin_oligo: hpNaam,
+      hairpin_3p_dg: rnd(ergsteHp3, 2), hairpin_3p_oligo: hp3Naam,
+      n_hairpins: nHaar, n_dimers: nDimeren, dg_temp: T,
       dimer_waarschuwing: ergste3p < st.dimer_warn_dg,
       hairpin_waarschuwing: ergsteHp < st.hairpin_warn_dg
     };
@@ -1518,7 +1634,10 @@
   function duplexPenalty(d, st) {
     return bandOf(st.band_dimer, d.dimer_dg, st.w_dimer)
          + bandOf(st.band_dimer_load, d.dimer_last, st.w_dimer_load)
-         + bandOf(st.band_hairpin, d.hairpin_dg, st.w_hairpin);
+         + bandOf(st.band_hairpin, d.hairpin_dg, st.w_hairpin)
+         + bandOf(st.band_hairpin_3p, d.hairpin_3p_dg || 0, st.w_hairpin_3p)
+         + bandOf(st.band_hairpin_count, d.n_hairpins || 0, st.w_hairpin_count)
+         + bandOf(st.band_dimer_count, d.n_dimers || 0, st.w_dimer_count);
   }
 
   /* Eerst de beste LAMP-sets, daarna pas het crRNA.
@@ -1632,6 +1751,8 @@
     windowsForTemp: windowsForTemp, effectiveWindows: effectiveWindows,
     saltShift: saltShift, PLACEMENTS: PLACEMENTS,
     dimerDg: dimerDg, hairpinDg: hairpinDg, checkDuplexes: checkDuplexes,
+    hairpin3pDg: hairpin3pDg, hairpinCount: hairpinCount,
+    dimerCount: dimerCount, dgEndThreshold: dgEndThreshold, nnDg: nnDg,
     duplexPenalty: duplexPenalty, bandPen: bandPen,
     scoreTerms: scoreTerms, crrnaKey: crrnaKey,
     constrain: constrain,

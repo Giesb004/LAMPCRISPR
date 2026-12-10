@@ -39,6 +39,51 @@ NN_DG = {
     "GG": -1.84, "CC": -1.84,
 }
 
+DG_REF_C = 37.0   # de temperatuur waar NN_DG hierboven bij hoort
+# Gemiddelde stapelingsentropie over de 16 dinucleotiden, voor het meeschuiven
+# van drempels met de temperatuur.
+MEAN_DS = sum(v[1] for v in NN.values()) / len(NN)
+
+
+def dg_end_threshold(ref: float, n: int, temp_c: float = DG_REF_C) -> float:
+    """Schuif een eind-dG drempel mee met de reactietemperatuur.
+
+    De -4,0 kcal/mol van Primer Explorer en NEB hoort bij 37 C. Bij 65 C is
+    hetzelfde eind ongeveer 3,1 kcal/mol minder stabiel (n-1 stapelingen maal
+    de gemiddelde entropie maal 28 graden), dus dezelfde eis luidt daar
+    ongeveer -0,9. Zonder die correctie zou de drempel bij 65 C de helft van
+    de gepubliceerde primers afkeuren: hun 3'-einden hebben daar mediaan -4,0.
+
+    De voorspelling klopt met de meting: over 220 gepubliceerde primers
+    verschuift het 3'-eind van mediaan -7,0 bij 37 C naar -4,0 bij 65 C, een
+    verschuiving van 3,0 tegen de 3,1 die deze formule geeft.
+    """
+    if temp_c == DG_REF_C:
+        return ref
+    return ref - (temp_c - DG_REF_C) * (n - 1) * MEAN_DS / 1000.0
+
+
+@lru_cache(maxsize=1 << 12)
+def nn_dg(pair: str, temp_c: float = DG_REF_C) -> float:
+    """Stapelingsenergie van een dinucleotide bij `temp_c`.
+
+    dG(T) = dH - T*dS, met dH in kcal/mol en dS in cal/(mol*K) uit de
+    SantaLucia-tabel hierboven. Bij 37 C komt dit op 0,02 kcal/mol na uit op
+    NN_DG; die tabel is de afgeronde literatuurwaarde en wordt daarom bij
+    precies 37 C gebruikt, zodat eerdere getallen reproduceerbaar blijven.
+
+    Dit is belangrijker dan het lijkt. Een LAMP-reactie draait op 65 C, niet
+    op 37. Per gestapeld basenpaar scheelt dat ongeveer 0,6 kcal/mol, dus een
+    dimeer van zes stapelingen is bij 65 C zo'n 3,6 kcal/mol minder stabiel
+    dan het dG37 suggereert. NEB rekent hun secundaire structuren dan ook bij
+    65 C (technical note 2025, figuur 10).
+    """
+    if temp_c == DG_REF_C:
+        return NN_DG.get(pair, 0.0)
+    h, sdg = NN.get(pair, (0.0, 0.0))
+    return h - (temp_c + 273.15) * sdg / 1000.0
+
+
 INIT_GC = (0.1, -2.8)   # initiatie met terminale G/C
 INIT_AT = (2.3, 4.1)    # initiatie met terminale A/T
 
@@ -100,15 +145,17 @@ def tm(seq: str, dnac_nM: float = 250.0, na_mM: float = 50.0,
     return (dh * 1000.0) / (ds_corr + R * math.log(ct)) - 273.15
 
 
-def dg_end(seq: str, n: int = 5, three_prime: bool = True) -> float:
-    """dG37 (kcal/mol) van de laatste n nt aan het 3'- of 5'-eind.
+def dg_end(seq: str, n: int = 5, three_prime: bool = True,
+           temp_c: float = DG_REF_C) -> float:
+    """dG (kcal/mol) van de laatste n nt aan het 3'- of 5'-eind.
 
-    Som van de nearest-neighbour stacks, zonder initiatietermen.
-    Primer Explorer-conventie: moet <= -4 kcal/mol zijn (stabiel eind).
+    Som van de nearest-neighbour stacks, zonder initiatietermen. De drempel
+    van -4 kcal/mol van Primer Explorer en NEB hoort bij 37 C; bij een andere
+    `temp_c` hoort een andere drempel, geijkt op de praktijk.
     """
     seq = seq.upper()
     sub = seq[-n:] if three_prime else seq[:n]
-    return sum(NN_DG.get(sub[i:i + 2], 0.0) for i in range(len(sub) - 1))
+    return sum(nn_dg(sub[i:i + 2], temp_c) for i in range(len(sub) - 1))
 
 
 @lru_cache(maxsize=1 << 18)
@@ -165,8 +212,8 @@ def max_self_complement(seq: str, min_len: int = 4) -> int:
 # stabiel als vier AT-paren. Daarom wordt hier de dG37 van de best passende
 # uitlijning berekend met dezelfde nearest-neighbour parameters als de Tm.
 
-def _stack_dg(a: str, b: str) -> float:
-    """dG37 van een uitlijning waarin a[i] tegenover b[i] staat.
+def _stack_dg(a: str, b: str, temp_c: float = DG_REF_C) -> float:
+    """dG bij `temp_c` van een uitlijning waarin a[i] tegenover b[i] staat.
 
     b is al omgedraaid, zodat posities recht tegenover elkaar liggen. Alleen
     aaneengesloten stukken echte paren tellen mee; een mismatch breekt de
@@ -179,7 +226,7 @@ def _stack_dg(a: str, b: str) -> float:
     for i in range(len(a)):
         if (a[i], b[i]) in paar:
             if vorig_paar:
-                huidig += NN_DG.get(a[i - 1] + a[i], 0.0)
+                huidig += nn_dg(a[i - 1] + a[i], temp_c)
                 beste = min(beste, huidig)
             else:
                 huidig = 0.0
@@ -190,7 +237,8 @@ def _stack_dg(a: str, b: str) -> float:
     return beste
 
 
-def dimer_dg(a: str, b: str, three_prime_window: int = 5) -> tuple[float, float]:
+def dimer_dg(a: str, b: str, three_prime_window: int = 5,
+             temp_c: float = DG_REF_C) -> tuple[float, float]:
     """Sterkste dimeer tussen a en b.
 
     Geeft (dG van de sterkste uitlijning, dG van de sterkste uitlijning die
@@ -213,7 +261,7 @@ def dimer_dg(a: str, b: str, three_prime_window: int = 5) -> tuple[float, float]
                 posities.append((i, len(b_rev) - 1 - j))
         if len(stuk_a) < 2:
             continue
-        dg = _stack_dg("".join(stuk_a), "".join(stuk_b))
+        dg = _stack_dg("".join(stuk_a), "".join(stuk_b), temp_c)
         if dg < beste:
             beste = dg
         # betrekt deze uitlijning een 3'-eind?
@@ -225,8 +273,88 @@ def dimer_dg(a: str, b: str, three_prime_window: int = 5) -> tuple[float, float]
     return round(beste, 2), round(beste_3p, 2)
 
 
-def hairpin_dg(seq: str, min_lus: int = 3) -> float:
-    """Sterkste haarspeld in een oligo: dG37 van de stam."""
+def hairpin_3p_dg(seq: str, min_lus: int = 3, temp_c: float = DG_REF_C,
+                  window: int = 3) -> float:
+    """Sterkste haarspeld waarvan de stam het 3'-eind betrekt.
+
+    NEB (technical note 2025, figuur 8): een haarspeld midden in een primer is
+    meestal onschuldig, maar een die het 3'-eind vastzet kan door de
+    polymerase verlengd worden en zichzelf vermenigvuldigen. Ook een stam die
+    een of twee basen van het eind afligt kan dat nog. Vandaar `window`: het
+    3'-eind telt mee zodra de stam binnen `window` nt van het eind komt.
+    """
+    seq = seq.upper()
+    paar = {("A", "T"), ("T", "A"), ("G", "C"), ("C", "G")}
+    beste = 0.0
+    n = len(seq)
+    for i in range(n):
+        for j in range(i + min_lus + 1, n):
+            dg = 0.0
+            k = 0
+            while i - k >= 0 and j + k < n and (seq[i - k], seq[j + k]) in paar:
+                if k > 0:
+                    dg += nn_dg(seq[i - k] + seq[i - k + 1], temp_c)
+                    if dg < beste and (j + k) >= n - window:
+                        beste = dg
+                k += 1
+    return round(beste, 2)
+
+
+def hairpin_count(seq: str, drempel: float, min_lus: int = 3,
+                  temp_c: float = DG_REF_C) -> int:
+    """Aantal haarspelden met een stam onder `drempel`.
+
+    NEB's figuur 10 onderscheidt een goede van een slechte primerset niet op
+    de sterkste structuur maar op het **aantal** structuren onder -3 en -4
+    kcal/mol bij 65 C. Een set kan een opvallende haarspeld hebben en verder
+    schoon zijn, of overal een beetje plakken; dat tweede is wat zij zien bij
+    de sets met een oplopende basislijn.
+
+    Geteld worden verschillende stam-posities (i, j): elke combinatie van een
+    linker- en rechterhelft telt een keer, ongeacht hoe lang de stam doorloopt.
+    """
+    seq = seq.upper()
+    paar = {("A", "T"), ("T", "A"), ("G", "C"), ("C", "G")}
+    n = len(seq)
+    aantal = 0
+    for i in range(n):
+        for j in range(i + min_lus + 1, n):
+            dg = 0.0
+            k = 0
+            while i - k >= 0 and j + k < n and (seq[i - k], seq[j + k]) in paar:
+                if k > 0:
+                    dg += nn_dg(seq[i - k] + seq[i - k + 1], temp_c)
+                    if dg <= drempel:
+                        aantal += 1
+                        break
+                k += 1
+    return aantal
+
+
+def dimer_count(a: str, b: str, drempel: float,
+                temp_c: float = DG_REF_C) -> int:
+    """Aantal uitlijningen tussen a en b met een dG onder `drempel`."""
+    a = a.upper()
+    b_rev = b.upper()[::-1]
+    aantal = 0
+    for verschuiving in range(-(len(b_rev) - 1), len(a)):
+        stuk_a = []
+        stuk_b = []
+        for i in range(len(a)):
+            j = i - verschuiving
+            if 0 <= j < len(b_rev):
+                stuk_a.append(a[i])
+                stuk_b.append(b_rev[j])
+        if len(stuk_a) < 2:
+            continue
+        if _stack_dg("".join(stuk_a), "".join(stuk_b), temp_c) <= drempel:
+            aantal += 1
+    return aantal
+
+
+def hairpin_dg(seq: str, min_lus: int = 3,
+               temp_c: float = DG_REF_C) -> float:
+    """Sterkste haarspeld in een oligo: dG van de stam bij `temp_c`."""
     seq = seq.upper()
     paar = {("A", "T"), ("T", "A"), ("G", "C"), ("C", "G")}
     beste = 0.0
@@ -238,7 +366,7 @@ def hairpin_dg(seq: str, min_lus: int = 3) -> float:
             k = 0
             while i - k >= 0 and j + k < n and (seq[i - k], seq[j + k]) in paar:
                 if k > 0:
-                    dg += NN_DG.get(seq[i - k] + seq[i - k + 1], 0.0)
+                    dg += nn_dg(seq[i - k] + seq[i - k + 1], temp_c)
                     if dg < beste:
                         beste = dg
                 k += 1

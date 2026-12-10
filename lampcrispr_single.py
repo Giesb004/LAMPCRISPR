@@ -64,6 +64,51 @@ NN_DG = {
     "GG": -1.84, "CC": -1.84,
 }
 
+DG_REF_C = 37.0   # de temperatuur waar NN_DG hierboven bij hoort
+# Gemiddelde stapelingsentropie over de 16 dinucleotiden, voor het meeschuiven
+# van drempels met de temperatuur.
+MEAN_DS = sum(v[1] for v in NN.values()) / len(NN)
+
+
+def dg_end_threshold(ref: float, n: int, temp_c: float = DG_REF_C) -> float:
+    """Schuif een eind-dG drempel mee met de reactietemperatuur.
+
+    De -4,0 kcal/mol van Primer Explorer en NEB hoort bij 37 C. Bij 65 C is
+    hetzelfde eind ongeveer 3,1 kcal/mol minder stabiel (n-1 stapelingen maal
+    de gemiddelde entropie maal 28 graden), dus dezelfde eis luidt daar
+    ongeveer -0,9. Zonder die correctie zou de drempel bij 65 C de helft van
+    de gepubliceerde primers afkeuren: hun 3'-einden hebben daar mediaan -4,0.
+
+    De voorspelling klopt met de meting: over 220 gepubliceerde primers
+    verschuift het 3'-eind van mediaan -7,0 bij 37 C naar -4,0 bij 65 C, een
+    verschuiving van 3,0 tegen de 3,1 die deze formule geeft.
+    """
+    if temp_c == DG_REF_C:
+        return ref
+    return ref - (temp_c - DG_REF_C) * (n - 1) * MEAN_DS / 1000.0
+
+
+@lru_cache(maxsize=1 << 12)
+def nn_dg(pair: str, temp_c: float = DG_REF_C) -> float:
+    """Stapelingsenergie van een dinucleotide bij `temp_c`.
+
+    dG(T) = dH - T*dS, met dH in kcal/mol en dS in cal/(mol*K) uit de
+    SantaLucia-tabel hierboven. Bij 37 C komt dit op 0,02 kcal/mol na uit op
+    NN_DG; die tabel is de afgeronde literatuurwaarde en wordt daarom bij
+    precies 37 C gebruikt, zodat eerdere getallen reproduceerbaar blijven.
+
+    Dit is belangrijker dan het lijkt. Een LAMP-reactie draait op 65 C, niet
+    op 37. Per gestapeld basenpaar scheelt dat ongeveer 0,6 kcal/mol, dus een
+    dimeer van zes stapelingen is bij 65 C zo'n 3,6 kcal/mol minder stabiel
+    dan het dG37 suggereert. NEB rekent hun secundaire structuren dan ook bij
+    65 C (technical note 2025, figuur 10).
+    """
+    if temp_c == DG_REF_C:
+        return NN_DG.get(pair, 0.0)
+    h, sdg = NN.get(pair, (0.0, 0.0))
+    return h - (temp_c + 273.15) * sdg / 1000.0
+
+
 INIT_GC = (0.1, -2.8)   # initiatie met terminale G/C
 INIT_AT = (2.3, 4.1)    # initiatie met terminale A/T
 
@@ -125,15 +170,17 @@ def tm(seq: str, dnac_nM: float = 250.0, na_mM: float = 50.0,
     return (dh * 1000.0) / (ds_corr + R * math.log(ct)) - 273.15
 
 
-def dg_end(seq: str, n: int = 5, three_prime: bool = True) -> float:
-    """dG37 (kcal/mol) van de laatste n nt aan het 3'- of 5'-eind.
+def dg_end(seq: str, n: int = 5, three_prime: bool = True,
+           temp_c: float = DG_REF_C) -> float:
+    """dG (kcal/mol) van de laatste n nt aan het 3'- of 5'-eind.
 
-    Som van de nearest-neighbour stacks, zonder initiatietermen.
-    Primer Explorer-conventie: moet <= -4 kcal/mol zijn (stabiel eind).
+    Som van de nearest-neighbour stacks, zonder initiatietermen. De drempel
+    van -4 kcal/mol van Primer Explorer en NEB hoort bij 37 C; bij een andere
+    `temp_c` hoort een andere drempel, geijkt op de praktijk.
     """
     seq = seq.upper()
     sub = seq[-n:] if three_prime else seq[:n]
-    return sum(NN_DG.get(sub[i:i + 2], 0.0) for i in range(len(sub) - 1))
+    return sum(nn_dg(sub[i:i + 2], temp_c) for i in range(len(sub) - 1))
 
 
 @lru_cache(maxsize=1 << 18)
@@ -190,8 +237,8 @@ def max_self_complement(seq: str, min_len: int = 4) -> int:
 # stabiel als vier AT-paren. Daarom wordt hier de dG37 van de best passende
 # uitlijning berekend met dezelfde nearest-neighbour parameters als de Tm.
 
-def _stack_dg(a: str, b: str) -> float:
-    """dG37 van een uitlijning waarin a[i] tegenover b[i] staat.
+def _stack_dg(a: str, b: str, temp_c: float = DG_REF_C) -> float:
+    """dG bij `temp_c` van een uitlijning waarin a[i] tegenover b[i] staat.
 
     b is al omgedraaid, zodat posities recht tegenover elkaar liggen. Alleen
     aaneengesloten stukken echte paren tellen mee; een mismatch breekt de
@@ -204,7 +251,7 @@ def _stack_dg(a: str, b: str) -> float:
     for i in range(len(a)):
         if (a[i], b[i]) in paar:
             if vorig_paar:
-                huidig += NN_DG.get(a[i - 1] + a[i], 0.0)
+                huidig += nn_dg(a[i - 1] + a[i], temp_c)
                 beste = min(beste, huidig)
             else:
                 huidig = 0.0
@@ -215,7 +262,8 @@ def _stack_dg(a: str, b: str) -> float:
     return beste
 
 
-def dimer_dg(a: str, b: str, three_prime_window: int = 5) -> tuple[float, float]:
+def dimer_dg(a: str, b: str, three_prime_window: int = 5,
+             temp_c: float = DG_REF_C) -> tuple[float, float]:
     """Sterkste dimeer tussen a en b.
 
     Geeft (dG van de sterkste uitlijning, dG van de sterkste uitlijning die
@@ -238,7 +286,7 @@ def dimer_dg(a: str, b: str, three_prime_window: int = 5) -> tuple[float, float]
                 posities.append((i, len(b_rev) - 1 - j))
         if len(stuk_a) < 2:
             continue
-        dg = _stack_dg("".join(stuk_a), "".join(stuk_b))
+        dg = _stack_dg("".join(stuk_a), "".join(stuk_b), temp_c)
         if dg < beste:
             beste = dg
         # betrekt deze uitlijning een 3'-eind?
@@ -250,8 +298,88 @@ def dimer_dg(a: str, b: str, three_prime_window: int = 5) -> tuple[float, float]
     return round(beste, 2), round(beste_3p, 2)
 
 
-def hairpin_dg(seq: str, min_lus: int = 3) -> float:
-    """Sterkste haarspeld in een oligo: dG37 van de stam."""
+def hairpin_3p_dg(seq: str, min_lus: int = 3, temp_c: float = DG_REF_C,
+                  window: int = 3) -> float:
+    """Sterkste haarspeld waarvan de stam het 3'-eind betrekt.
+
+    NEB (technical note 2025, figuur 8): een haarspeld midden in een primer is
+    meestal onschuldig, maar een die het 3'-eind vastzet kan door de
+    polymerase verlengd worden en zichzelf vermenigvuldigen. Ook een stam die
+    een of twee basen van het eind afligt kan dat nog. Vandaar `window`: het
+    3'-eind telt mee zodra de stam binnen `window` nt van het eind komt.
+    """
+    seq = seq.upper()
+    paar = {("A", "T"), ("T", "A"), ("G", "C"), ("C", "G")}
+    beste = 0.0
+    n = len(seq)
+    for i in range(n):
+        for j in range(i + min_lus + 1, n):
+            dg = 0.0
+            k = 0
+            while i - k >= 0 and j + k < n and (seq[i - k], seq[j + k]) in paar:
+                if k > 0:
+                    dg += nn_dg(seq[i - k] + seq[i - k + 1], temp_c)
+                    if dg < beste and (j + k) >= n - window:
+                        beste = dg
+                k += 1
+    return round(beste, 2)
+
+
+def hairpin_count(seq: str, drempel: float, min_lus: int = 3,
+                  temp_c: float = DG_REF_C) -> int:
+    """Aantal haarspelden met een stam onder `drempel`.
+
+    NEB's figuur 10 onderscheidt een goede van een slechte primerset niet op
+    de sterkste structuur maar op het **aantal** structuren onder -3 en -4
+    kcal/mol bij 65 C. Een set kan een opvallende haarspeld hebben en verder
+    schoon zijn, of overal een beetje plakken; dat tweede is wat zij zien bij
+    de sets met een oplopende basislijn.
+
+    Geteld worden verschillende stam-posities (i, j): elke combinatie van een
+    linker- en rechterhelft telt een keer, ongeacht hoe lang de stam doorloopt.
+    """
+    seq = seq.upper()
+    paar = {("A", "T"), ("T", "A"), ("G", "C"), ("C", "G")}
+    n = len(seq)
+    aantal = 0
+    for i in range(n):
+        for j in range(i + min_lus + 1, n):
+            dg = 0.0
+            k = 0
+            while i - k >= 0 and j + k < n and (seq[i - k], seq[j + k]) in paar:
+                if k > 0:
+                    dg += nn_dg(seq[i - k] + seq[i - k + 1], temp_c)
+                    if dg <= drempel:
+                        aantal += 1
+                        break
+                k += 1
+    return aantal
+
+
+def dimer_count(a: str, b: str, drempel: float,
+                temp_c: float = DG_REF_C) -> int:
+    """Aantal uitlijningen tussen a en b met een dG onder `drempel`."""
+    a = a.upper()
+    b_rev = b.upper()[::-1]
+    aantal = 0
+    for verschuiving in range(-(len(b_rev) - 1), len(a)):
+        stuk_a = []
+        stuk_b = []
+        for i in range(len(a)):
+            j = i - verschuiving
+            if 0 <= j < len(b_rev):
+                stuk_a.append(a[i])
+                stuk_b.append(b_rev[j])
+        if len(stuk_a) < 2:
+            continue
+        if _stack_dg("".join(stuk_a), "".join(stuk_b), temp_c) <= drempel:
+            aantal += 1
+    return aantal
+
+
+def hairpin_dg(seq: str, min_lus: int = 3,
+               temp_c: float = DG_REF_C) -> float:
+    """Sterkste haarspeld in een oligo: dG van de stam bij `temp_c`."""
     seq = seq.upper()
     paar = {("A", "T"), ("T", "A"), ("G", "C"), ("C", "G")}
     beste = 0.0
@@ -263,7 +391,7 @@ def hairpin_dg(seq: str, min_lus: int = 3) -> float:
             k = 0
             while i - k >= 0 and j + k < n and (seq[i - k], seq[j + k]) in paar:
                 if k > 0:
-                    dg += NN_DG.get(seq[i - k] + seq[i - k + 1], 0.0)
+                    dg += nn_dg(seq[i - k] + seq[i - k + 1], temp_c)
                     if dg < beste:
                         beste = dg
                 k += 1
@@ -516,6 +644,14 @@ class LampSettings:
     # Explorer en de NEB-tool; op de 220 gepubliceerde primers met een vrij
     # 3'-eind faalt er precies een (1 van de 41 sets), en op een willekeurig
     # target verdwijnt 3-6% van de kandidaten zonder dat er een set wegvalt.
+    # De temperatuur waarbij alle dG's gerekend worden. Een LAMP-reactie draait
+    # op 65 C, niet op 37: per gestapeld basenpaar scheelt dat ~0,6 kcal/mol,
+    # dus een dimeer van zes stapelingen is bij 65 C zo'n 3,6 kcal/mol minder
+    # stabiel dan zijn dG37. NEB rekent hun secundaire structuren ook bij 65 C.
+    # Dit veld volgt de reactietemperatuur.
+    dg_temp: float = 65.0
+    # Drempel bij 37 C, zoals Primer Explorer en NEB hem opgeven; hij schuift
+    # mee met dg_temp (zie dg_end_threshold).
     dg_end_max: float = -4.0
     # NEB rekent dit over de laatste 6 nt, niet 5. Op 220 gepubliceerde
     # primers met een vrij 3'-eind faalt dan niemand meer op -4,0 (tegen 1 bij
@@ -664,12 +800,31 @@ class LampSettings:
     w_core: float = 1.0
     # Dimeren en haarspelden: minder negatief is altijd beter, dus de band
     # loopt van de mediaan van de praktijk tot 0 en de rand ligt op p5.
-    band_dimer: tuple = (-7.5, 0.0, -11.4, 0.0)
+    # Alles hieronder bij dg_temp (65 C), niet bij 37. Zie nn_dg in thermo.py.
+    band_dimer: tuple = (-4.5, 0.0, -7.4, 0.0)
     w_dimer: float = 0.75
-    band_dimer_load: tuple = (-2.2, 0.0, -3.6, 0.0)
+    # Last per paar: het gemiddelde over alle paren onder dimer_load_drempel.
+    dimer_load_drempel: float = -2.0
+    band_dimer_load: tuple = (-2.4, 0.0, -3.0, 0.0)
     w_dimer_load: float = 0.75
-    band_hairpin: tuple = (-5.2, 0.0, -7.8, 0.0)
-    w_hairpin: float = 0.5
+    # De sterkste haarspeld telt mee, maar licht: waar hij zit is belangrijker
+    # dan hoe sterk hij is.
+    band_hairpin: tuple = (-3.1, 0.0, -5.0, 0.0)
+    w_hairpin: float = 0.25
+    # NEB (figuur 8): een haarspeld midden in een primer is meestal
+    # onschuldig, maar een die het 3'-eind vastzet kan door de polymerase
+    # verlengd worden en zichzelf vermenigvuldigen. Vandaar het zwaardere
+    # gewicht hier dan op de sterkste haarspeld in het algemeen.
+    band_hairpin_3p: tuple = (-2.3, 0.0, -3.0, 0.0)
+    w_hairpin_3p: float = 0.75
+    # NEB (figuur 10): wat een set met een oplopende basislijn onderscheidt is
+    # niet de sterkste structuur maar het AANTAL structuren onder -3 en -4
+    # kcal/mol bij 65 C. Daarom tellen we ze ook.
+    structuur_drempel: float = -3.0
+    band_hairpin_count: tuple = (0.0, 2.0, 0.0, 4.0)
+    w_hairpin_count: float = 0.5
+    band_dimer_count: tuple = (0.0, 16.0, 0.0, 22.0)
+    w_dimer_count: float = 0.5
 
     def tm_of(self, seq: str, rol: str = "mid") -> float:
         """Tm bij de werkconcentratie van die rol (zie CONC_FACTOR)."""
@@ -740,7 +895,8 @@ def _candidates(seq: str, name: str, strand: str, lengths: tuple[int, int],
             t = st.tm_of(primer, rol)
             if not (tm_lo <= t <= tm_hi):
                 continue
-            dg3 = dg_end(primer, st.dg_end_len, three_prime=True)
+            dg3 = dg_end(primer, st.dg_end_len, three_prime=True,
+                         temp_c=st.dg_temp)
             # De 3'-eis geldt alleen waar het 3'-eind ook echt verlengd wordt:
             # F3/B3, F2/B2 en LF/LB. Bij F1c/B1c ligt dat eind in FIP/BIP
             # midden in het molecuul en gebeurt er nooit iets mee; daar telt
@@ -749,10 +905,13 @@ def _candidates(seq: str, name: str, strand: str, lengths: tuple[int, int],
             # met de gepubliceerde praktijk: 6 van de 41 sets tegen 1 set op de
             # 3'-einden die wel verlengd worden.
             if name in ("F1", "B1"):
-                if dg_end(primer, st.dg_end_len,
-                          three_prime=False) > st.dg_end5_max:
+                dg5 = dg_end(primer, st.dg_end_len, three_prime=False,
+                             temp_c=st.dg_temp)
+                if dg5 > dg_end_threshold(st.dg_end5_max, st.dg_end_len,
+                                          st.dg_temp):
                     continue
-            elif dg3 > st.dg_end_max:
+            elif dg3 > dg_end_threshold(st.dg_end_max, st.dg_end_len,
+                                        st.dg_temp):
                 continue
             b_tm = getattr(st, "band_tm_" + rol)
             b_len = getattr(st, "band_len_" + rol)
@@ -1223,9 +1382,16 @@ def score_terms(s: "LampSet", st: LampSettings) -> dict[str, float]:
     if d:
         tel("dimeren", band_pen(d["dimer_dg"], *st.band_dimer, st.w_dimer)
             + band_pen(d.get("dimer_last", 0.0), *st.band_dimer_load,
-                       st.w_dimer_load))
+                       st.w_dimer_load)
+            + band_pen(d.get("n_dimers", 0), *st.band_dimer_count,
+                       st.w_dimer_count))
         tel("haarspelden",
-            band_pen(d["hairpin_dg"], *st.band_hairpin, st.w_hairpin))
+            band_pen(d["hairpin_dg"], *st.band_hairpin, st.w_hairpin)
+            + band_pen(d.get("n_hairpins", 0), *st.band_hairpin_count,
+                       st.w_hairpin_count))
+        tel("haarspeld aan een 3'-eind",
+            band_pen(d.get("hairpin_3p_dg", 0.0), *st.band_hairpin_3p,
+                     st.w_hairpin_3p))
     return {k: round(v, 3) for k, v in uit.items() if round(v, 3)}
 
 
@@ -1852,21 +2018,30 @@ def check_duplexes(s: LampSet, st: LampSettings) -> dict:
     if s.lb:
         buis["LB"] = s.lb.seq
 
+    T = st.dg_temp
     ergste_3p, paar_3p = 0.0, ""
-    last, n_paren = 0.0, 0
+    last, n_paren, n_dimeren = 0.0, 0, 0
     for i, a in enumerate(buis):
         for b in list(buis)[i:]:
-            _, p3 = dimer_dg(buis[a], buis[b])
+            _, p3 = dimer_dg(buis[a], buis[b], temp_c=T)
             n_paren += 1
-            if p3 <= -5.0:
+            if p3 <= st.dimer_load_drempel:
                 last += p3
+            n_dimeren += dimer_count(buis[a], buis[b],
+                                     st.structuur_drempel, temp_c=T)
             if p3 < ergste_3p:
                 ergste_3p, paar_3p = p3, f"{a}+{b}"
     ergste_hp, hp_naam = 0.0, ""
+    ergste_hp3, hp3_naam = 0.0, ""
+    n_haarspelden = 0
     for naam, oligo in buis.items():
-        h = hairpin_dg(oligo)
+        h = hairpin_dg(oligo, temp_c=T)
         if h < ergste_hp:
             ergste_hp, hp_naam = h, naam
+        h3 = hairpin_3p_dg(oligo, temp_c=T)
+        if h3 < ergste_hp3:
+            ergste_hp3, hp3_naam = h3, naam
+        n_haarspelden += hairpin_count(oligo, st.structuur_drempel, temp_c=T)
     return {"dimer_dg": round(ergste_3p, 2), "dimer_paar": paar_3p,
             # De ergste dimeer alleen zegt weinig: gepubliceerde sets zitten
             # daar mediaan al op -7,5. Wat een set echt onderscheidt is
@@ -1874,6 +2049,12 @@ def check_duplexes(s: LampSet, st: LampSettings) -> dict:
             "dimer_last": round(last / n_paren, 2) if n_paren else 0.0,
             "dimer_paren": n_paren,
             "hairpin_dg": round(ergste_hp, 2), "hairpin_oligo": hp_naam,
+            # Een haarspeld die het 3'-eind vastzet kan verlengd worden en
+            # zichzelf vermenigvuldigen; dat is het gevaarlijke type.
+            "hairpin_3p_dg": round(ergste_hp3, 2),
+            "hairpin_3p_oligo": hp3_naam,
+            "n_hairpins": n_haarspelden, "n_dimers": n_dimeren,
+            "dg_temp": T,
             "dimer_waarschuwing": ergste_3p < st.dimer_warn_dg,
             "hairpin_waarschuwing": ergste_hp < st.hairpin_warn_dg}
 
@@ -1887,7 +2068,13 @@ def duplex_penalty(d: dict, st: LampSettings) -> float:
     """
     return (band_pen(d["dimer_dg"], *st.band_dimer, st.w_dimer)
             + band_pen(d["dimer_last"], *st.band_dimer_load, st.w_dimer_load)
-            + band_pen(d["hairpin_dg"], *st.band_hairpin, st.w_hairpin))
+            + band_pen(d["hairpin_dg"], *st.band_hairpin, st.w_hairpin)
+            + band_pen(d.get("hairpin_3p_dg", 0.0), *st.band_hairpin_3p,
+                       st.w_hairpin_3p)
+            + band_pen(d.get("n_hairpins", 0), *st.band_hairpin_count,
+                       st.w_hairpin_count)
+            + band_pen(d.get("n_dimers", 0), *st.band_dimer_count,
+                       st.w_dimer_count))
 
 
 def _run_once(seq: str, lamp_st: LampSettings, cr_st: CrisprSettings, top: int,
@@ -2010,13 +2197,25 @@ def set_to_text(s: LampSet, index: int = 1, seq_name: str = "target",
         waarschuwing = ""
         if d.get("dimer_waarschuwing"):
             waarschuwing += "  ! ongebruikelijk sterk"
+        T = d.get("dg_temp", 37.0)
+        L.append(f"  -- secundaire structuren (dG bij {T:.0f} C) --")
         L.append(f"  sterkste dimeer aan een 3'-eind: {d['dimer_dg']:6.2f} "
                  f"kcal/mol  ({d['dimer_paar']}){waarschuwing}")
+        L.append(f"  dimeerlast per paar:             {d.get('dimer_last', 0):6.2f} "
+                 f"kcal/mol  (over {d.get('dimer_paren', 0)} paren)")
         h = "  ! ongebruikelijk sterk" if d.get("hairpin_waarschuwing") else ""
         L.append(f"  sterkste haarspeld:              {d['hairpin_dg']:6.2f} "
                  f"kcal/mol  ({d['hairpin_oligo']}){h}")
-        L.append("  (mediaan van 41 gepubliceerde sets: dimeer -7,5 / "
-                 "haarspeld -5,2 kcal/mol)")
+        if d.get("hairpin_3p_dg"):
+            L.append(f"  daarvan aan een 3'-eind:         "
+                     f"{d['hairpin_3p_dg']:6.2f} kcal/mol  "
+                     f"({d['hairpin_3p_oligo']})  <- kan verlengd worden")
+        L.append(f"  structuren onder -3 kcal/mol:    "
+                 f"{d.get('n_hairpins', 0)} haarspelden, "
+                 f"{d.get('n_dimers', 0)} dimeeruitlijningen")
+        L.append("  (41 gepubliceerde sets bij 65 C, mediaan: dimeer -4,5 / "
+                 "haarspeld -3,1 / 3'-haarspeld -2,3 /")
+        L.append("   1 haarspeld en 10 dimeeruitlijningen onder -3)")
     termen = getattr(s, "score_terms", None)
     if termen:
         L.append("")
@@ -2256,6 +2455,8 @@ def main(argv: list[str] | None = None) -> int:
         lamp_st.dnac_nM = args.dnac
 
     temp = args.reaction_temp if args.reaction_temp is not None else 65.0
+    # Alle dG's worden bij de reactietemperatuur gerekend, niet bij 37 C.
+    lamp_st.dg_temp = temp
     if args.enzyme:
         info = ENZYMES[args.enzyme.lower()]
         tmax = info["temp_max"]

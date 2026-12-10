@@ -7,7 +7,8 @@ from dataclasses import replace
 from . import crispr as cr
 from .design import (LampSet, Settings as LampSettings, band_pen,
                      crrna_key, design, diversify, score_terms)
-from .thermo import dimer_dg, hairpin_dg
+from .thermo import (dimer_count, dimer_dg, hairpin_3p_dg,
+                     hairpin_count, hairpin_dg)
 
 
 def effective_core_min(cr_st: cr.Settings) -> int:
@@ -158,21 +159,30 @@ def check_duplexes(s: LampSet, st: LampSettings) -> dict:
     if s.lb:
         buis["LB"] = s.lb.seq
 
+    T = st.dg_temp
     ergste_3p, paar_3p = 0.0, ""
-    last, n_paren = 0.0, 0
+    last, n_paren, n_dimeren = 0.0, 0, 0
     for i, a in enumerate(buis):
         for b in list(buis)[i:]:
-            _, p3 = dimer_dg(buis[a], buis[b])
+            _, p3 = dimer_dg(buis[a], buis[b], temp_c=T)
             n_paren += 1
-            if p3 <= -5.0:
+            if p3 <= st.dimer_load_drempel:
                 last += p3
+            n_dimeren += dimer_count(buis[a], buis[b],
+                                     st.structuur_drempel, temp_c=T)
             if p3 < ergste_3p:
                 ergste_3p, paar_3p = p3, f"{a}+{b}"
     ergste_hp, hp_naam = 0.0, ""
+    ergste_hp3, hp3_naam = 0.0, ""
+    n_haarspelden = 0
     for naam, oligo in buis.items():
-        h = hairpin_dg(oligo)
+        h = hairpin_dg(oligo, temp_c=T)
         if h < ergste_hp:
             ergste_hp, hp_naam = h, naam
+        h3 = hairpin_3p_dg(oligo, temp_c=T)
+        if h3 < ergste_hp3:
+            ergste_hp3, hp3_naam = h3, naam
+        n_haarspelden += hairpin_count(oligo, st.structuur_drempel, temp_c=T)
     return {"dimer_dg": round(ergste_3p, 2), "dimer_paar": paar_3p,
             # De ergste dimeer alleen zegt weinig: gepubliceerde sets zitten
             # daar mediaan al op -7,5. Wat een set echt onderscheidt is
@@ -180,6 +190,12 @@ def check_duplexes(s: LampSet, st: LampSettings) -> dict:
             "dimer_last": round(last / n_paren, 2) if n_paren else 0.0,
             "dimer_paren": n_paren,
             "hairpin_dg": round(ergste_hp, 2), "hairpin_oligo": hp_naam,
+            # Een haarspeld die het 3'-eind vastzet kan verlengd worden en
+            # zichzelf vermenigvuldigen; dat is het gevaarlijke type.
+            "hairpin_3p_dg": round(ergste_hp3, 2),
+            "hairpin_3p_oligo": hp3_naam,
+            "n_hairpins": n_haarspelden, "n_dimers": n_dimeren,
+            "dg_temp": T,
             "dimer_waarschuwing": ergste_3p < st.dimer_warn_dg,
             "hairpin_waarschuwing": ergste_hp < st.hairpin_warn_dg}
 
@@ -193,7 +209,13 @@ def duplex_penalty(d: dict, st: LampSettings) -> float:
     """
     return (band_pen(d["dimer_dg"], *st.band_dimer, st.w_dimer)
             + band_pen(d["dimer_last"], *st.band_dimer_load, st.w_dimer_load)
-            + band_pen(d["hairpin_dg"], *st.band_hairpin, st.w_hairpin))
+            + band_pen(d["hairpin_dg"], *st.band_hairpin, st.w_hairpin)
+            + band_pen(d.get("hairpin_3p_dg", 0.0), *st.band_hairpin_3p,
+                       st.w_hairpin_3p)
+            + band_pen(d.get("n_hairpins", 0), *st.band_hairpin_count,
+                       st.w_hairpin_count)
+            + band_pen(d.get("n_dimers", 0), *st.band_dimer_count,
+                       st.w_dimer_count))
 
 
 def _run_once(seq: str, lamp_st: LampSettings, cr_st: cr.Settings, top: int,
