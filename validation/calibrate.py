@@ -84,6 +84,20 @@ def verzamel(pad: str) -> dict[str, list[float]]:
                 # boven F1c (0/41) en B3 vrijwel nooit boven B1c (1/41).
                 voeg("tm_gap_of", st.tm_of(o["F1c"], "inner") - st.tm_of(o["F3"], "outer"))
                 voeg("tm_gap_ob", st.tm_of(o["B1c"], "inner") - st.tm_of(o["B3"], "outer"))
+            # Symmetrie binnen een paar. NEB: "the Tm of core LAMP primer
+            # pairs such as F2/B2, F1c/B1c, and F3/B3 should be closely
+            # related". De absolute banden zeggen daar niets over: F1c op
+            # 59,4 en B1c op 63,2 vallen allebei binnen de inner-band.
+            voeg("tm_sym_inner",
+                 abs(st.tm_of(o["F1c"], "inner") - st.tm_of(o["B1c"], "inner")))
+            voeg("tm_sym_mid",
+                 abs(st.tm_of(o["F2"], "mid") - st.tm_of(o["B2"], "mid")))
+            if o.get("F3") and o.get("B3"):
+                voeg("tm_sym_outer",
+                     abs(st.tm_of(o["F3"], "outer") - st.tm_of(o["B3"], "outer")))
+            if o.get("LF") and o.get("LB"):
+                voeg("tm_sym_loop",
+                     abs(st.tm_of(o["LF"], "loop") - st.tm_of(o["LB"], "loop")))
             if o.get("LF"):
                 voeg("tm_gap_lf", st.tm_of(o["LF"], "loop") - st.tm_of(o["F2"], "mid"))
             if o.get("LB"):
@@ -157,7 +171,12 @@ EENZIJDIG = [("band_dimer", "dimer"), ("band_dimer_load", "dimer_load"),
              ("band_hairpin", "hairpin"), ("band_hairpin_3p", "hairpin_3p")]
 # Tellingen: nul is het beste, de band loopt van 0 tot p75 met de rand op p95.
 TELLINGEN = [("band_hairpin_count", "hairpin_count"),
-             ("band_dimer_count", "dimer_count")]
+             ("band_dimer_count", "dimer_count"),
+             # Symmetrie: nul is het beste, band van 0 tot p75, rand op p95.
+             ("band_tm_sym_inner", "tm_sym_inner"),
+             ("band_tm_sym_mid", "tm_sym_mid"),
+             ("band_tm_sym_outer", "tm_sym_outer"),
+             ("band_tm_sym_loop", "tm_sym_loop")]
 
 
 def main() -> int:

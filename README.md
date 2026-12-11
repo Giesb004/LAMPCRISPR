@@ -309,6 +309,38 @@ En het kost bijna niets: de score van de tophit ging op de demo van 1,28 naar
 andere criteria even goed of beter waren — hij had geen reden om ze te
 verkiezen.
 
+### De voorkant en de achterkant horen op elkaar te lijken
+
+Dit is dezelfde blinde vlek nog een keer, en hij kwam pas boven water toen
+iemand naar een uitkomst keek: een set met F1c op 59,4 °C en B1c op 63,2 °C.
+Allebei binnen de inner-band, dus nul strafpunten — terwijl ze 3,8 °C uit
+elkaar liggen.
+
+NEB zegt het expliciet: *"the Tm of core LAMP primer pairs such as F2/B2,
+F1c/B1c, and F3/B3 should be closely related"*. Gemeten over 41 gepubliceerde
+sets, het absolute verschil binnen een paar:
+
+| | mediaan | p75 | p95 | max |
+|---|---|---|---|---|
+| Tm F1c vs B1c | **1,2** | 1,8 | 3,1 | 5,9 |
+| Tm F2 vs B2 | **1,4** | 2,7 | 4,0 | 7,8 |
+| Tm F3 vs B3 | **0,8** | 1,2 | 2,4 | 10,9 |
+| Tm LF vs LB | **0,8** | 1,7 | 3,7 | 3,8 |
+
+Die 3,8 °C tussen F1c en B1c zat in de slechtste 2 %: **1 van de 41**
+gepubliceerde sets ligt even ver of verder uit elkaar. De symmetrie zit nu in
+de score, met een band van 0 tot p75 en de rand op p95. Omdat het een verschil
+tussen de twee halve sets is, wordt hij pas bij het combineren gerekend.
+
+Effect op de demo: F1c en B1c liggen nu 0,1 tot 1,7 °C uit elkaar in plaats
+van 3,8.
+
+**En het GC-verschil?** Dat was in diezelfde set 11 procentpunt, en dat is
+*wel* normaal: 7 van de 41 gepubliceerde sets (17 %) heeft een even groot of
+groter verschil tussen F1c en B1c, met een mediaan van 4,2 en een maximum van
+17,0. Er is dus geen reden om daar apart op te sturen, en GC hangt toch al
+grotendeels aan de Tm vast.
+
 ### Waar liggen LF en LB in die ladder?
 
 Hier wijken de richtlijn en de praktijk van elkaar af, en volgen we de meting.

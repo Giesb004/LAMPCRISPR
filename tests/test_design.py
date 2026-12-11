@@ -1172,3 +1172,29 @@ def test_drieprime_haarspelden_en_aantallen_tellen_mee():
         assert d["hairpin_3p_dg"] >= d["hairpin_dg"]
     # het 3'-geval weegt zwaarder dan de gewone haarspeld
     assert st.w_hairpin_3p > st.w_hairpin
+
+
+def test_voor_en_achterkant_horen_dezelfde_tm_te_hebben():
+    """F1c en B1c, F2 en B2, F3 en B3 horen dicht bij elkaar te liggen.
+
+    NEB: "the Tm of core LAMP primer pairs such as F2/B2, F1c/B1c, and F3/B3
+    should be closely related". De absolute banden zeggen daar niets over: een
+    F1c op 59,4 en een B1c op 63,2 vallen allebei binnen de inner-band en
+    kostten dus niets, terwijl in 41 gepubliceerde sets het verschil mediaan
+    1,2 C is en maar 1 van de 41 op 3,8 of meer zit.
+    """
+    st = LampSettings()
+    assert st.band_tm_sym_inner == (0.0, 1.8, 0.0, 3.1)
+    for plaatsing in ("core", "loop-replace"):
+        sets = run(SEQ, st, cr.Settings(), top=3, placement=plaatsing)
+        assert sets, plaatsing
+        for s in sets:
+            # binnen de gepubliceerde p95 van het paar
+            assert abs(s.f1.tm - s.b1.tm) <= 3.1, (plaatsing, s.f1.tm, s.b1.tm)
+            assert abs(s.f2.tm - s.b2.tm) <= 4.0, (plaatsing, s.f2.tm, s.b2.tm)
+            assert abs(s.f3.tm - s.b3.tm) <= 2.4, (plaatsing, s.f3.tm, s.b3.tm)
+    # zonder de term mag het verschil groter worden
+    zonder = run(SEQ, replace(st, w_tm_sym=0.0), cr.Settings(), top=3)
+    met = run(SEQ, st, cr.Settings(), top=3)
+    scheef = lambda ss: max(abs(x.f1.tm - x.b1.tm) for x in ss)   # noqa: E731
+    assert scheef(met) <= scheef(zonder) + 0.01, (scheef(met), scheef(zonder))

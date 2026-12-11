@@ -292,6 +292,18 @@ class Settings:
     band_tm_gap_lf: tuple = (0.0, 99.0, -3.0, 99.0)
     band_tm_gap_lb: tuple = (0.0, 99.0, -3.0, 99.0)
     w_tm_gap: float = 0.5
+    # Symmetrie binnen een paar. NEB: "the Tm of core LAMP primer pairs such
+    # as F2/B2, F1c/B1c, and F3/B3 should be closely related". De absolute
+    # banden zeggen daar niets over - F1c op 59,4 en B1c op 63,2 vallen
+    # allebei binnen de inner-band - maar in 41 gepubliceerde sets liggen
+    # F1c en B1c mediaan 1,2 C uit elkaar en maar 1 van de 41 zit op 3,8 of
+    # meer. Dit is een verschil tussen twee halve sets en wordt daarom pas
+    # bij het combineren gerekend, niet in de halve set zelf.
+    band_tm_sym_inner: tuple = (0.0, 1.8, 0.0, 3.1)
+    band_tm_sym_mid: tuple = (0.0, 2.7, 0.0, 4.0)
+    band_tm_sym_outer: tuple = (0.0, 1.2, 0.0, 2.4)
+    band_tm_sym_loop: tuple = (0.0, 1.7, 0.0, 3.7)
+    w_tm_sym: float = 0.5
     band_gc: tuple = (42.1, 57.1, 33.3, 64.7)
     w_gc: float = 0.25
     # F2->F1c op de literatuurmaat: van het 5'-eind van F2 tot het 5'-eind van
@@ -777,7 +789,17 @@ def design(seq: str, st: Settings | None = None) -> list[LampSet]:
                     if lb is not None:
                         lus_pen += lb.penalty + band_pen(
                             lb.tm - b.mid.tm, *st.band_tm_gap_lb, st.w_tm_gap)
-                    pen = (f.penalty + b.penalty + lus_pen
+                    # Symmetrie tussen de twee helften: hier pas bekend.
+                    sym = (band_pen(abs(f.inner.tm - b.inner.tm),
+                                    *st.band_tm_sym_inner, st.w_tm_sym)
+                           + band_pen(abs(f.mid.tm - b.mid.tm),
+                                      *st.band_tm_sym_mid, st.w_tm_sym)
+                           + band_pen(abs(f.outer.tm - b.outer.tm),
+                                      *st.band_tm_sym_outer, st.w_tm_sym))
+                    if lf is not None and lb is not None:
+                        sym += band_pen(abs(lf.tm - lb.tm),
+                                        *st.band_tm_sym_loop, st.w_tm_sym)
+                    pen = (f.penalty + b.penalty + lus_pen + sym
                            + band_pen(b.mid.end - f.mid.start,
                                       *st.band_amplicon, st.w_amplicon)
                            + band_pen(b.outer.end - f.outer.start,
@@ -882,6 +904,12 @@ def score_terms(s: "LampSet", st: Settings) -> dict[str, float]:
     tel("gat F3->F2 en B2->B3",
         band_pen(s.f2.start - s.f3.end, *st.band_gap_f, st.w_gap)
         + band_pen(s.b3.start - s.b2.end, *st.band_gap_b, st.w_gap))
+    tel("Tm-verschil tussen voor- en achterkant",
+        band_pen(abs(s.f1.tm - s.b1.tm), *st.band_tm_sym_inner, st.w_tm_sym)
+        + band_pen(abs(s.f2.tm - s.b2.tm), *st.band_tm_sym_mid, st.w_tm_sym)
+        + band_pen(abs(s.f3.tm - s.b3.tm), *st.band_tm_sym_outer, st.w_tm_sym)
+        + (band_pen(abs(s.lf.tm - s.lb.tm), *st.band_tm_sym_loop, st.w_tm_sym)
+           if s.lf is not None and s.lb is not None else 0.0))
     tel("Tm-ladder binnen de set",
         band_pen(s.f1.tm - s.f2.tm, *st.band_tm_gap_f, st.w_tm_gap)
         + band_pen(s.b1.tm - s.b2.tm, *st.band_tm_gap_b, st.w_tm_gap)

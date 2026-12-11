@@ -65,6 +65,20 @@ def score(p: dict, st: Settings) -> tuple[float, dict] | None:
         tm_ = lambda x: st.tm_of(x, "mid")     # noqa: E731
         to = lambda x: st.tm_of(x, "outer")    # noqa: E731
         tl = lambda x: st.tm_of(x, "loop")     # noqa: E731
+        term["Tm-symmetrie"] = (
+            band_pen(abs(ti(o["F1c"]) - ti(o["B1c"])), *st.band_tm_sym_inner,
+                     st.w_tm_sym)
+            + band_pen(abs(tm_(o["F2"]) - tm_(o["B2"])), *st.band_tm_sym_mid,
+                       st.w_tm_sym))
+        if o.get("F3") and o.get("B3"):
+            term["Tm-symmetrie"] += band_pen(
+                abs(to(o["F3"]) - to(o["B3"])), *st.band_tm_sym_outer,
+                st.w_tm_sym)
+        if o.get("LF") and o.get("LB"):
+            term["Tm-symmetrie"] += band_pen(
+                abs(tl(o["LF"]) - tl(o["LB"])), *st.band_tm_sym_loop,
+                st.w_tm_sym)
+
         term["Tm-ladder"] = (
             band_pen(ti(o["F1c"]) - tm_(o["F2"]), *st.band_tm_gap_f, st.w_tm_gap)
             + band_pen(ti(o["B1c"]) - tm_(o["B2"]), *st.band_tm_gap_b,
@@ -135,7 +149,7 @@ def main() -> int:
         res = score(p, st)
         if res:
             uit.append((res[0], res[1], p["titel"][:48]))
-    uit.sort()
+    uit.sort(key=lambda t: (t[0], t[2]))
 
     print(f"{len(uit)} van de {len(pub)} sets zijn volledig genoeg om te scoren.\n")
     print(f"  {'score':>7s}  set")

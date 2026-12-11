@@ -469,6 +469,17 @@
       band_tm_gap_lf: [0.0, 99.0, -3.0, 99.0],
       band_tm_gap_lb: [0.0, 99.0, -3.0, 99.0],
       w_tm_gap: 0.5,
+      /* Symmetrie binnen een paar. NEB: "the Tm of core LAMP primer pairs
+       * such as F2/B2, F1c/B1c, and F3/B3 should be closely related". De
+       * absolute banden zeggen daar niets over - F1c op 59,4 en B1c op 63,2
+       * vallen allebei binnen de inner-band - maar in 41 gepubliceerde sets
+       * liggen F1c en B1c mediaan 1,2 C uit elkaar en zit maar 1 van de 41
+       * op 3,8 of meer. */
+      band_tm_sym_inner: [0.0, 1.8, 0.0, 3.1],
+      band_tm_sym_mid: [0.0, 2.7, 0.0, 4.0],
+      band_tm_sym_outer: [0.0, 1.2, 0.0, 2.4],
+      band_tm_sym_loop: [0.0, 1.7, 0.0, 3.7],
+      w_tm_sym: 0.5,
       band_gc: [42.1, 57.1, 33.3, 64.7], w_gc: 0.25,
       /* F2->F1c op de literatuurmaat: 5'-eind F2 tot 5'-eind van de
        * F1c-REGIO op het template. Dat is de 40-60 nt van Eiken. */
@@ -953,7 +964,18 @@
               lusPen += lb.penalty
                 + bandOf(st.band_tm_gap_lb, lb.tm - b.mid.tm, st.w_tm_gap);
             }
-            var pen = f.penalty + b.penalty + lusPen
+            // Symmetrie tussen de twee helften: hier pas bekend.
+            var sym = bandOf(st.band_tm_sym_inner,
+                             Math.abs(f.inner.tm - b.inner.tm), st.w_tm_sym)
+                    + bandOf(st.band_tm_sym_mid,
+                             Math.abs(f.mid.tm - b.mid.tm), st.w_tm_sym)
+                    + bandOf(st.band_tm_sym_outer,
+                             Math.abs(f.outer.tm - b.outer.tm), st.w_tm_sym);
+            if (lf && lb) {
+              sym += bandOf(st.band_tm_sym_loop, Math.abs(lf.tm - lb.tm),
+                            st.w_tm_sym);
+            }
+            var pen = f.penalty + b.penalty + lusPen + sym
                       + bandOf(st.band_amplicon, b.mid.end - f.mid.start,
                                st.w_amplicon)
                       + bandOf(st.band_f3b3, b.outer.end - f.outer.start,
@@ -1048,6 +1070,13 @@
     tel('gat F3->F2 en B2->B3',
         bandOf(st.band_gap_f, s.f2.start - s.f3.end, st.w_gap)
         + bandOf(st.band_gap_b, s.b3.start - s.b2.end, st.w_gap));
+    tel('Tm-verschil tussen voor- en achterkant',
+        bandOf(st.band_tm_sym_inner, Math.abs(s.f1.tm - s.b1.tm), st.w_tm_sym)
+        + bandOf(st.band_tm_sym_mid, Math.abs(s.f2.tm - s.b2.tm), st.w_tm_sym)
+        + bandOf(st.band_tm_sym_outer, Math.abs(s.f3.tm - s.b3.tm), st.w_tm_sym)
+        + ((s.lf && s.lb)
+           ? bandOf(st.band_tm_sym_loop, Math.abs(s.lf.tm - s.lb.tm), st.w_tm_sym)
+           : 0));
     tel('Tm-ladder binnen de set',
         bandOf(st.band_tm_gap_f, s.f1.tm - s.f2.tm, st.w_tm_gap)
         + bandOf(st.band_tm_gap_b, s.b1.tm - s.b2.tm, st.w_tm_gap)
