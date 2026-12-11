@@ -1193,8 +1193,84 @@ def test_voor_en_achterkant_horen_dezelfde_tm_te_hebben():
             assert abs(s.f1.tm - s.b1.tm) <= 3.1, (plaatsing, s.f1.tm, s.b1.tm)
             assert abs(s.f2.tm - s.b2.tm) <= 4.0, (plaatsing, s.f2.tm, s.b2.tm)
             assert abs(s.f3.tm - s.b3.tm) <= 2.4, (plaatsing, s.f3.tm, s.b3.tm)
-    # zonder de term mag het verschil groter worden
-    zonder = run(SEQ, replace(st, w_tm_sym=0.0), cr.Settings(), top=3)
-    met = run(SEQ, st, cr.Settings(), top=3)
-    scheef = lambda ss: max(abs(x.f1.tm - x.b1.tm) for x in ss)   # noqa: E731
-    assert scheef(met) <= scheef(zonder) + 0.01, (scheef(met), scheef(zonder))
+    # De term zelf: niets binnen p75, oplopend daarbuiten. Een vergelijking
+    # "met de term is de uitkomst symmetrischer dan zonder" staat hier
+    # bewust niet: de score is een som van twintig termen, dus een enkele
+    # term hoeft de top-3 niet monotoon te verschuiven. Wat telt is dat de
+    # uitkomst binnen de praktijk valt (hierboven) en dat de term werkt.
+    from lampcrispr.design import band_pen
+    assert band_pen(0.0, *st.band_tm_sym_inner, st.w_tm_sym) == 0.0
+    assert band_pen(1.8, *st.band_tm_sym_inner, st.w_tm_sym) == 0.0
+    assert band_pen(3.1, *st.band_tm_sym_inner, st.w_tm_sym) == \
+        pytest.approx(st.w_tm_sym)
+    assert band_pen(5.0, *st.band_tm_sym_inner, st.w_tm_sym) > st.w_tm_sym
+
+
+def test_audit_vindt_niets_buiten_de_praktijk():
+    """De audit is de vangrail: hij meet alles, niet wat iemand opschreef.
+
+    Drie keer achter elkaar kwam dezelfde soort fout boven water - de
+    Tm-ladder, de loop-primers, de symmetrie tussen voor- en achterkant - en
+    telkens pas doordat iemand naar een uitkomst keek. Oorzaak: de tool
+    afvinken tegen een document ziet alleen wat in dat document staat.
+    validation/audit.py keert dat om en vergelijkt elke meetbare eigenschap
+    van onze sets met de verdeling over 41 gepubliceerde sets.
+
+    Deze test draait een kleine versie daarvan. Valt hij om, dan is er een
+    eigenschap waarop onze zoeker buiten de praktijk is gaan lopen - repareer
+    die, of leg de reden vast in BEWUST in audit.py.
+    """
+    import json
+    wortel = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    pad = os.path.join(wortel, "validation", "published_sets.json")
+    if not os.path.exists(pad):
+        pytest.skip("validation/published_sets.json ontbreekt")
+    sys.path.insert(0, os.path.join(wortel, "validation"))
+    from audit import (BEWUST, eigenschappen, kwantiel,            # noqa: E402
+                       richting, uit_publicaties)
+    st = LampSettings()
+    pub = uit_publicaties(pad, st)
+    # Op het demotarget, niet op de willekeurige testsequentie: een random
+    # fragment is geen representatief target en met vier sets is de mediaan
+    # te onrustig om een vangrail op te bouwen. De volledige sweep over
+    # meerdere targets zit in validation/audit.py.
+    doel = clean_sequence(open(os.path.join(wortel, "examples",
+                                            "demo_target.fasta")).read())[0]
+
+    fouten = []
+    for plaatsing in ("core", "loop-replace"):
+        sets = run(doel, st, cr.Settings(), top=5, placement=plaatsing)
+        assert sets, plaatsing
+        onze: dict[str, list[float]] = {}
+        for s in sets:
+            o = {"F3": s.f3.seq, "B3": s.b3.seq, "F2": s.f2.seq,
+                 "B2": s.b2.seq, "F1c": s.f1.seq, "B1c": s.b1.seq}
+            if s.lf:
+                o["LF"] = s.lf.seq
+            if s.lb:
+                o["LB"] = s.lb.seq
+            r = {"F1": [s.f1.start, s.f1.end], "F2": [s.f2.start, s.f2.end],
+                 "F3": [s.f3.start, s.f3.end], "B1": [s.b1.start, s.b1.end],
+                 "B2": [s.b2.start, s.b2.end], "B3": [s.b3.start, s.b3.end]}
+            for k, v in eigenschappen(o, r, st).items():
+                onze.setdefault(k, []).append(float(v))
+        for maat, waarden in onze.items():
+            if maat not in pub or len(pub[maat]) < 10:
+                continue
+            basis = maat.split(" - ")[0] if " - " in maat else maat
+            if maat in BEWUST or basis in BEWUST:
+                continue
+            p5, p95 = kwantiel(pub[maat], .05), kwantiel(pub[maat], .95)
+            med = kwantiel(waarden, .5)
+            r_ = richting(maat)
+            marge = 0.05 * max(1.0, abs(p95 - p5))   # geen randruis
+            if r_ > 0 and med < p5 - marge:
+                fouten.append((plaatsing, maat, med, p5, p95))
+            elif r_ < 0 and med > p95 + marge:
+                fouten.append((plaatsing, maat, med, p5, p95))
+            elif r_ == 0 and not (p5 - marge <= med <= p95 + marge):
+                fouten.append((plaatsing, maat, med, p5, p95))
+    assert not fouten, (
+        "maten buiten de gepubliceerde praktijk zonder vastgelegde reden: "
+        + "; ".join(f"[{p}] {m}: {w:.1f} (p5 {a:.1f}, p95 {b:.1f})"
+                    for p, m, w, a, b in fouten))

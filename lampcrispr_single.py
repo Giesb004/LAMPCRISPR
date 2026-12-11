@@ -775,6 +775,15 @@ class LampSettings:
     w_tm_sym: float = 0.5
     band_gc: tuple = (42.1, 57.1, 33.3, 64.7)
     w_gc: float = 0.25
+    # Eindstabiliteit is een graduele eigenschap, geen drempel. NEB: "the more
+    # negative the dG is, the more often primers anneal to the template".
+    # De harde drempel hierboven laat bij 65 C vrijwel alles door, dus zonder
+    # deze band stuurde niets de zoeker naar stabiele einden - en dat zag je
+    # terug: onze B3-einden kwamen uit op mediaan -2,9 tegen -3,6 gepubliceerd.
+    # Band loopt van p75 omlaag open (stabieler mag altijd), rand op p95.
+    band_dg3: tuple = (-99.0, -3.4, -99.0, -3.0)
+    band_dg5: tuple = (-99.0, -3.7, -99.0, -2.7)
+    w_dg_end: float = 0.5
     # F2->F1c op de literatuurmaat: van het 5'-eind van F2 tot het 5'-eind van
     # de F1c-REGIO op het template. Dat is de 40-60 nt van Eiken. De interne
     # maat (f2_to_f1 hierboven) loopt tot het verre eind van F1c en blijft het
@@ -782,15 +791,18 @@ class LampSettings:
     band_f2f1_f: tuple = (41.0, 54.0, 40.0, 60.0)
     band_f2f1_b: tuple = (50.0, 60.0, 41.0, 61.0)
     w_f2f1: float = 1.0
-    # Hier spreken de bronnen elkaar tegen en sturen we daarom niet binnen het
-    # toegestane bereik. Onze 41 gepubliceerde sets hebben een gat van mediaan
-    # 3 nt (p95 19), maar NEB geeft als standaardinstelling 0-60 en noemt in de
-    # tekst 40-60 als optimum - zonder meting erbij, anders dan bij F2-B2. Een
-    # band op p25-p75 zou een gat van 40 met twee strafpunten belasten terwijl
-    # NEB dat juist optimaal noemt. Zolang we niet weten wie gelijk heeft,
-    # straffen we binnen 0-60 niet.
-    band_gap_f: tuple = (0.0, 60.0, 0.0, 60.0)
-    band_gap_b: tuple = (0.0, 60.0, 0.0, 60.0)
+    # Hier stuurt de praktijk, niet de tekst van NEB. Zij geven 0-60 als
+    # standaardinstelling van hun tool en noemen in de tekst 40-60 "optimum",
+    # maar zonder figuur erbij - anders dan bij F2-B2, waar ze het meten. De
+    # 41 gepubliceerde sets zijn wel een meting: mediaan 3 nt, p75 12, p95 19.
+    # Een bewering zonder data verliest het van een verdeling met data.
+    #
+    # Dit heeft eerder even op (0, 60) gestaan, met als redenering "we weten
+    # niet wie gelijk heeft, dus sturen we niet". Dat was fout: zonder rem
+    # liepen de gaten op tot mediaan 52 nt en trok dat F3-B3 naar 274 nt, ver
+    # buiten de gepubliceerde p95 van 235. validation/audit.py ving dat.
+    band_gap_f: tuple = (0.0, 12.0, 0.0, 19.0)
+    band_gap_b: tuple = (2.0, 12.0, 0.0, 20.0)
     w_gap: float = 0.5
     band_loop_room: tuple = (23.0, 37.8, 20.0, 42.0)
     w_loop_room: float = 0.5
@@ -802,7 +814,11 @@ class LampSettings:
     band_amplicon: tuple = (120.0, 160.0, 110.0, 176.0)
     w_amplicon: float = 1.0
     band_f3b3: tuple = (194.0, 216.0, 187.0, 235.0)
-    w_f3b3: float = 0.5
+    # Zwaarder dan de andere afstanden, want sinds het gat F3->F2 binnen
+    # 0-60 niet meer gestuurd wordt is dit het enige dat die gaten begrenst.
+    # Met 0,5 liep F3-B3 bij core-plaatsing op tot mediaan 275 nt, ver buiten
+    # de gepubliceerde p95 van 235.
+    w_f3b3: float = 1.5
     # De core kan niet onder nul en nul is er de beste waarde, dus geen
     # ondergrens-straf. Boven p75 (12 nt) loopt hij op; op p95 (28) kost hij
     # een punt. Bij crRNA-in-de-core dwingt de vloer je naar 26-32 nt, en dat
@@ -916,9 +932,9 @@ def _candidates(seq: str, name: str, strand: str, lengths: tuple[int, int],
             # ook. De eis wel op F1c leggen was de grootste bron van botsingen
             # met de gepubliceerde praktijk: 6 van de 41 sets tegen 1 set op de
             # 3'-einden die wel verlengd worden.
+            dg5 = dg_end(primer, st.dg_end_len, three_prime=False,
+                         temp_c=st.dg_temp)
             if name in ("F1", "B1"):
-                dg5 = dg_end(primer, st.dg_end_len, three_prime=False,
-                             temp_c=st.dg_temp)
                 if dg5 > dg_end_threshold(st.dg_end5_max, st.dg_end_len,
                                           st.dg_temp):
                     continue
@@ -934,6 +950,11 @@ def _candidates(seq: str, name: str, strand: str, lengths: tuple[int, int],
                            b_tm[2] + verschuif, b_tm[3] + verschuif, st.w_tm)
             pen += band_pen(length, *b_len, st.w_len)
             pen += band_pen(gc, *st.band_gc, st.w_gc)
+            # eindstabiliteit als graduele term naast de harde drempel
+            if name in ("F1", "B1"):
+                pen += band_pen(dg5, *st.band_dg5, st.w_dg_end)
+            else:
+                pen += band_pen(dg3, *st.band_dg3, st.w_dg_end)
             if name not in ("F1", "B1"):
                 # alleen waar het 3'-eind ook echt verlengd wordt
                 over = gc_run_3p(primer) - st.gc_run_3p_max
@@ -1331,6 +1352,13 @@ def _oligo_terms(o: Oligo, rol: str, st: LampSettings) -> dict:
                            st.w_len),
         "GC": band_pen(o.gc, *st.band_gc, st.w_gc),
     }
+    # Het eind dat verlengd wordt: 3' bij alles behalve F1c/B1c, 5' daar.
+    if rol == "inner":
+        uit["eindstabiliteit"] = band_pen(
+            dg_end(o.seq, st.dg_end_len, False, st.dg_temp), *st.band_dg5,
+            st.w_dg_end)
+    else:
+        uit["eindstabiliteit"] = band_pen(o.dg3, *st.band_dg3, st.w_dg_end)
     if rol != "inner":
         over = gc_run_3p(o.seq) - st.gc_run_3p_max
         if over > 0:

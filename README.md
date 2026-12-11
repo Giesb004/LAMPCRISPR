@@ -883,6 +883,59 @@ Settings → Pages → Source "Deploy from a branch" → branch `main`, map
 `/docs`. Het bestand `docs/.nojekyll` zorgt dat Pages de bestanden
 ongemoeid doorgeeft in plaats van ze door Jekyll te halen.
 
+## De audit: alles meten in plaats van een document afvinken
+
+Drie keer achter elkaar kwam dezelfde soort fout boven water, en telkens pas
+doordat iemand naar een uitkomst keek:
+
+- de **Tm-ladder** (F1c hoort boven F2 en ver boven F3) stond nergens in de score;
+- de **kwaliteit van LF en LB** telde helemaal niet mee;
+- de **Tm van F1c en B1c** mocht 3,8 °C uit elkaar liggen zonder dat het iets kostte.
+
+Alle drie dezelfde oorzaak: de score werkt met **absolute banden per rol**, en
+die zien geen **verschillen**. En alle drie op dezelfde manier gemist: door de
+tool af te vinken tegen een document. Een document noemt wat iemand belangrijk
+vond op te schrijven, niet wat je zoeker stiekem doet.
+
+`validation/audit.py` keert dat om. Het meet **elke** eigenschap die je aan een
+set kunt meten — 165 maten: per primer (Tm, lengte, GC, beide eind-ΔG's,
+homopolymeer, G/C-reeks, haarspeld, 3'-haarspeld), **elk paar primers** (alle
+28 combinaties × Tm-, lengte- en GC-verschil), elke afstand, en alle
+structuren over de oligo's die je bestelt — zowel over de 41 gepubliceerde sets
+als over wat onze eigen zoeker oplevert, en meldt elke maat waarop wij buiten
+de praktijk vallen. Of die maat in een document staat doet er niet toe.
+
+```bash
+python3 validation/audit.py                       # demotarget
+python3 validation/audit.py --top 8 mijn.fasta    # extra targets
+python3 validation/audit.py --alles               # ook wat in orde is
+```
+
+Twee meetlatten: de **verdeling over 41 gepubliceerde sets** (p5–p95, en alleen
+aan de kant die slechter is — een zwakkere haarspeld dan gemiddeld is geen
+gebrek), en **NEB's eigen gemeten specificaties**. Afwijken mag, als het een
+bewuste keuze is met een reden; die staan in `BEWUST` en `NEB_BEWUST` bovenin
+het script. Wat daar niet in staat en toch afwijkt, is een gat.
+
+Een kleine versie draait mee in de testsuite
+(`test_audit_vindt_niets_buiten_de_praktijk`), zodat een nieuwe blinde vlek
+niet maanden kan blijven zitten.
+
+### Wat de audit meteen vond
+
+Bij de eerste run, nog voordat iemand ernaar keek:
+
+| | wij | gepubliceerd | wat er aan de hand was |
+|---|---|---|---|
+| F3–B3 (core) | 275 nt | 205 (p95 235) | het gat F3→F2 was kort daarvoor vrijgegeven binnen 0–60, en zonder rem liepen de gaten op tot mediaan 52 nt |
+| 3'-ΔG van B3 | −2,9 | −3,6 (p95 −3,0) | eindstabiliteit was alleen een pass/fail-drempel, geen geijkte band — en bij 65 °C laat die drempel vrijwel alles door |
+
+Beide zijn gerepareerd: het gat volgt weer de gepubliceerde verdeling (de
+praktijk ís een meting, NEB's "optimum 40–60" is een bewering zonder figuur),
+en de eindstabiliteit is nu een graduele band naast de drempel. Na die twee
+reparaties valt geen enkele van de 165 maten nog buiten de praktijk zonder
+vastgelegde reden, op twee targets en beide plaatsingen.
+
 ## Geijkt op 41 gepubliceerde sets
 
 De criteria komen niet uit vuistregels maar uit primersets die daadwerkelijk
@@ -1074,6 +1127,7 @@ tests/test_design.py    controles op orientaties, coordinaten en PAM's
 validation/             toetsing aan 41 gepubliceerde primersets
 validation/calibrate.py       rekent de banden van de score opnieuw uit
 validation/score_published.py geeft de score aan gepubliceerde sets
+validation/audit.py           vergelijkt 165 maten met de praktijk
 validation/inverted_repeats.py omgekeerde herhalingen (diagnostisch)
 validation/parity_check.py    vergelijkt Python en JavaScript
 docs/index.html         webversie (zelfde criteria, in de browser)

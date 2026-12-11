@@ -481,17 +481,26 @@
       band_tm_sym_loop: [0.0, 1.7, 0.0, 3.7],
       w_tm_sym: 0.5,
       band_gc: [42.1, 57.1, 33.3, 64.7], w_gc: 0.25,
+      /* Eindstabiliteit is gradueel, geen drempel. NEB: "the more negative
+       * the dG is, the more often primers anneal to the template". De harde
+       * drempel laat bij 65 C vrijwel alles door, dus zonder deze band
+       * stuurde niets naar stabiele einden. */
+      band_dg3: [-99.0, -3.4, -99.0, -3.0],
+      band_dg5: [-99.0, -3.7, -99.0, -2.7],
+      w_dg_end: 0.5,
       /* F2->F1c op de literatuurmaat: 5'-eind F2 tot 5'-eind van de
        * F1c-REGIO op het template. Dat is de 40-60 nt van Eiken. */
       band_f2f1_f: [41.0, 54.0, 40.0, 60.0],
       band_f2f1_b: [50.0, 60.0, 41.0, 61.0],
       w_f2f1: 1.0,
-      band_gap_f: [0.0, 60.0, 0.0, 60.0],
-      band_gap_b: [0.0, 60.0, 0.0, 60.0],
+      band_gap_f: [0.0, 12.0, 0.0, 19.0],
+      band_gap_b: [2.0, 12.0, 0.0, 20.0],
       w_gap: 0.5,
       band_loop_room: [23.0, 37.8, 20.0, 42.0], w_loop_room: 0.5,
       band_amplicon: [120.0, 160.0, 110.0, 176.0], w_amplicon: 1.0,
-      band_f3b3: [194.0, 216.0, 187.0, 235.0], w_f3b3: 0.5,
+      /* Zwaarder dan de andere afstanden: sinds het gat F3->F2 binnen 0-60
+       * niet meer gestuurd wordt, is dit het enige dat die gaten begrenst. */
+      band_f3b3: [194.0, 216.0, 187.0, 235.0], w_f3b3: 1.5,
       band_core: [0.0, 12.0, 0.0, 28.0], w_core: 1.0,
       /* Alles hieronder bij dg_temp (65 C), niet bij 37. Zie nnDg. */
       band_dimer: [-4.5, 0.0, -7.4, 0.0], w_dimer: 0.75,
@@ -664,15 +673,20 @@
          * F3/B3, F2/B2 en LF/LB. Bij F1c/B1c ligt dat eind in FIP/BIP midden
          * in het molecuul; daar telt juist het 5'-eind, dat de lus vormt.
          * Zo doet Primer Explorer het ook. */
+        var dg5 = dgEnd(primer, st.dg_end_len, false, st.dg_temp);
         if (name === 'F1' || name === 'B1') {
-          if (dgEnd(primer, st.dg_end_len, false, st.dg_temp)
-              > dgEndThreshold(st.dg_end5_max, st.dg_end_len, st.dg_temp)) continue;
+          if (dg5 > dgEndThreshold(st.dg_end5_max, st.dg_end_len, st.dg_temp))
+            continue;
         } else if (dg3 > dgEndThreshold(st.dg_end_max, st.dg_end_len,
                                         st.dg_temp)) continue;
         var pen = bandPen(t, bTm[0] + verschuif, bTm[1] + verschuif,
                           bTm[2] + verschuif, bTm[3] + verschuif, st.w_tm);
         pen += bandOf(bLen, length, st.w_len);
         pen += bandOf(st.band_gc, gc, st.w_gc);
+        // eindstabiliteit als graduele term naast de harde drempel
+        pen += (name === 'F1' || name === 'B1')
+          ? bandOf(st.band_dg5, dg5, st.w_dg_end)
+          : bandOf(st.band_dg3, dg3, st.w_dg_end);
         if (name !== 'F1' && name !== 'B1') {
           var over = gcRun3p(primer) - st.gc_run_3p_max;
           if (over > 0) pen += over * st.gc_run_3p_penalty;
@@ -1036,6 +1050,10 @@
       lengte: bandOf(st['band_len_' + rol], o.end - o.start, st.w_len),
       GC: bandOf(st.band_gc, o.gc, st.w_gc)
     };
+    uit.eindstabiliteit = (rol === 'inner')
+      ? bandOf(st.band_dg5, dgEnd(o.seq, st.dg_end_len, false, st.dg_temp),
+               st.w_dg_end)
+      : bandOf(st.band_dg3, o.dg3, st.w_dg_end);
     if (rol !== 'inner') {
       var over = gcRun3p(o.seq) - st.gc_run_3p_max;
       if (over > 0) uit["G/C-reeks aan het 3'-eind"] = over * st.gc_run_3p_penalty;

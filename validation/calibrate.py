@@ -64,10 +64,12 @@ def verzamel(pad: str) -> dict[str, list[float]]:
             voeg(f"tm_{r}", st.tm_of(s, r))
             voeg(f"len_{r}", len(s))
             voeg("gc", gc_percent(s))
+            # bij de reactietemperatuur en over st.dg_end_len nt, zoals
+            # de zoeker ze ook rekent
             if naam in ("F1c", "B1c"):
-                voeg("dg5_inner", dg_end(s, 5, three_prime=False))
+                voeg("dg5_inner", dg_end(s, st.dg_end_len, False, st.dg_temp))
             else:
-                voeg("dg3", dg_end(s, 5, three_prime=True))
+                voeg("dg3", dg_end(s, st.dg_end_len, True, st.dg_temp))
 
         o = p.get("oligos") or {}
         if all(o.get(k) for k in ("F1c", "F2", "B1c", "B2")):
@@ -169,6 +171,9 @@ EENZIJDIG_OMHOOG = [("band_tm_gap_f", "tm_gap_f"),
 # band loopt van de mediaan (p50) tot 0 en de rand ligt op p5.
 EENZIJDIG = [("band_dimer", "dimer"), ("band_dimer_load", "dimer_load"),
              ("band_hairpin", "hairpin"), ("band_hairpin_3p", "hairpin_3p")]
+# Eindstabiliteit: negatiever is beter, maar alleen tot waar de praktijk gaat.
+# Band van p75 (de minst stabiele helft) omlaag open, rand op p95.
+VANAF_P75 = [("band_dg3", "dg3"), ("band_dg5", "dg5_inner")]
 # Tellingen: nul is het beste, de band loopt van 0 tot p75 met de rand op p95.
 TELLINGEN = [("band_hairpin_count", "hairpin_count"),
              ("band_dimer_count", "dimer_count"),
@@ -224,6 +229,12 @@ def main() -> int:
         v = data[reeks]
         regels.append((veld, (0.0, round(kwantiel(v, .75), 1),
                               0.0, round(kwantiel(v, .95), 1))))
+    for veld, reeks in VANAF_P75:
+        if reeks not in data:
+            continue
+        v = data[reeks]
+        regels.append((veld, (-99.0, round(kwantiel(v, .75), 1),
+                              -99.0, round(kwantiel(v, .95), 1))))
     for veld, reeks in EENZIJDIG:
         if reeks not in data:
             continue
