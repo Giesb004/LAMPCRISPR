@@ -538,28 +538,42 @@ Eerder schoven beide grenzen even hard mee. Dat had een vervelend gevolg: bij
 58 °C was 31 % van de gekozen primers korter dan 18 nt (de beste set had een F3
 van 17 nt en loop-primers van 16 nt), omdat een 7 °C lagere Tm alleen te halen
 is door korter of AT-rijker te worden — en de strafterm stuurde op het nieuwe
-venstermidden en trok dus actief naar de zwakste primers. Nu levert 55, 58, 62
-en 65 °C op hetzelfde target dezelfde set op.
+venstermidden en trok dus actief naar de zwakste primers.
 
-**Is die set dan ook geschikt voor 58 °C?** Voor het annealen wel: elke primer
-heeft daar een Tm boven de reactietemperatuur, dus hij bindt eerder steviger
-dan zwakker. Twee dingen worden wél ongunstiger bij afkoelen, en die controleert
-de tool niet temperatuur-afhankelijk:
+**Wat de knop nu doet.** Hij stuurt twee dingen tegelijk:
 
-* Mismatches worden stabieler, dus de marge voor specificiteit krimpt. Wie bij
-  een lagere temperatuur draait, doet er goed aan de primers extra tegen
-  achtergrond-DNA te controleren.
-* Primerdimeren en haarspelden worden stabieler. Alle dG-waarden in de tool zijn
-  dG<sub>37</sub> (één vaste referentie, zoals gangbaar is) en schuiven niet mee
-  met de reactietemperatuur, dus de drempels `--dg-end` en de dimeerstraf zijn
-  bij 58 °C relatief milder dan bij 65 °C.
+1. de **Tm-vensters**, zoals hierboven beschreven;
+2. **alle ΔG-waarden** — dimeren, haarspelden, eindstabiliteit — die bij de
+   reactietemperatuur gerekend worden in plaats van bij 37 °C.
 
-Daarbij komt dat de verruiming naar beneden in de praktijk nooit wordt
-aangesproken: de zoeker houdt maximaal `max_sets` (1500) kandidaten over, en op
-het demotarget is de laagste F1c-Tm die het tot die lijst haalt 58,5 °C — bij
-55, 58, 60 én 65 °C dezelfde. De verruiming is dus een uitweg voor lastige
-targets waar er anders niets te vinden valt, geen mechanisme dat de keuze
-verschuift.
+Dat tweede is er pas sinds de ΔG's de temperatuur volgen, en het verandert de
+uitkomst wél. Gemeten op het demotarget bij `loop-replace`:
+
+| reactie-T | top-set anders dan bij 65 °C? |
+|---|---|
+| 55 °C | ja |
+| 58 °C | ja |
+| 60 °C | ja |
+| 63 °C | ja |
+| 65 °C | — |
+| 67 °C | ja |
+| 70 °C | ja |
+
+Tot die wijziging kwam er onder 65 °C letterlijk hetzelfde ontwerp uit: afkoelen
+verruimde alleen de ondergrens van het venster en het optimum bleef staan, dus
+de volgorde veranderde niet. Die uitleg stond in deze README en in de tool, en
+klopt niet meer.
+
+**Waarom de knop blijft.** Afgezien daarvan hangt de enzymkeuze eraan:
+AapCas12b, AacCas12b en BthCas12b zijn actief tot ongeveer 60 °C, en de tool
+meldt het als je reactie daarboven staat. Zonder de knop is die melding niet op
+te lossen — en bij een one-pot LAMP-CRISPR met Cas12b is dat precies de
+instelling die je nodig hebt.
+
+**Wat er niet geijkt is.** De 41 gepubliceerde sets draaien vrijwel allemaal op
+60–65 °C; van de sets waarvan we de temperatuur konden achterhalen zit er één
+onder de 60. Daarbuiten schuiven de vensters en banden wel mee, maar niemand
+heeft nagemeten of dat de goede verschuiving is.
 
 ```bash
 python3 -m lampcrispr target.fasta --enzyme aapcas12b --reaction-temp 60
