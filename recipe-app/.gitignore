@@ -1,0 +1,9 @@
+node_modules
+dist
+dev-dist
+coverage
+*.local
+.DS_Store
+test-results
+dist-e2e-v1
+dist-e2e-v2

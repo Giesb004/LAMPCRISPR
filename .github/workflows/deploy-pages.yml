@@ -1,0 +1,72 @@
+# Builds, tests and deploys GitHub Pages:
+#   /            -> the existing LAMP crRNA Designer (docs/)
+#   /recipes/    -> the Recipe Library PWA (recipe-app/)
+#
+# One-time setup: Settings → Pages → Build and deployment → Source: "GitHub Actions".
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: recipe-app
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: recipe-app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Type-check and build
+        run: npm run build
+        env:
+          # Served from https://<user>.github.io/<repository>/recipes/
+          BASE_PATH: /${{ github.event.repository.name }}/recipes/
+
+      - name: Assemble site
+        working-directory: .
+        run: |
+          mkdir -p _site/recipes
+          cp -r docs/. _site/
+          cp -r recipe-app/dist/. _site/recipes/
+          touch _site/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}recipes/
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
